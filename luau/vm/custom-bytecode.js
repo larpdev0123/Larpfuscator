@@ -5,7 +5,7 @@
 // Hex must be a permutation of the 16 hexadecimal digits. The default alphabet
 // is shuffled per build and must contain 64 unique, Lua-string-safe ASCII chars.
 export const EMOJI_ALPHABET = Object.freeze(Array.from('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏'));
-export const HEX_ALPHABET = '0123456789ABCDEF';
+export const HEX_ALPHABET = 'D15Q0000FFFF00080000';
 export const DEFAULT_BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function validateAlphabet(alphabet, name, length, valid) {
