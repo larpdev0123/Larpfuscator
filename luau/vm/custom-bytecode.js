@@ -1,5 +1,32 @@
 // Payload presentation presets. These wrap the already serialized/encrypted
 // bytecode; they do not change the VM instruction set or protection level.
+// Edit these alphabets to customize the presentation. Emoji entries must each
+// be one unique four-byte UTF-8 code point (no variation selectors or ZWJ).
+// Hex must be a permutation of the 16 hexadecimal digits. The default alphabet
+// is shuffled per build and must contain 64 unique, Lua-string-safe ASCII chars.
+export const EMOJI_ALPHABET = Object.freeze(Array.from('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏'));
+export const HEX_ALPHABET = '0123456789ABCDEF';
+export const DEFAULT_BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function validateAlphabet(alphabet, name, length, valid) {
+    const symbols = Array.from(alphabet);
+    if (symbols.length !== length || new Set(symbols).size !== length || !symbols.every(valid)) {
+        throw new Error(`Invalid ${name} alphabet`);
+    }
+    return symbols;
+}
+
+export function validateDefaultBase64Alphabet() {
+    validateAlphabet(DEFAULT_BASE64_ALPHABET, 'default Base64', 64,
+        ch => ch.charCodeAt(0) >= 33 && ch.charCodeAt(0) <= 126 && !['=', '"', "\\"].includes(ch));
+}
+
+function getNibbleAlphabet(preset) {
+    if (preset === 'emoji') return validateAlphabet(EMOJI_ALPHABET, 'emoji', 16,
+        ch => ch.codePointAt(0) >= 0x10000 && ch.codePointAt(0) <= 0x10ffff);
+    return validateAlphabet(HEX_ALPHABET, 'hex', 16, ch => /^[0-9A-F]$/.test(ch));
+}
+
 export const BYTECODE_PRESETS = Object.freeze(['default', 'emoji', 'hex']);
 
 export function validateBytecodePreset(preset) {
@@ -10,16 +37,12 @@ export function validateBytecodePreset(preset) {
 
 export function encodeBytecodePayload(payload, preset) {
     validateBytecodePreset(preset);
-    if (preset === 'emoji') {
-        // The serialized payload is ASCII. Each byte is encoded as two emoji,
-        // one for each nibble (U+1F600 through U+1F60F).
+    if (preset === 'emoji' || preset === 'hex') {
+        const symbols = getNibbleAlphabet(preset);
         return Array.from(payload, ch => {
             const n = ch.charCodeAt(0);
-            return String.fromCodePoint(0x1f600 + (n >> 4), 0x1f600 + (n & 15));
+            return symbols[n >> 4] + symbols[n & 15];
         }).join('');
-    }
-    if (preset === 'hex') {
-        return Array.from(payload, ch => ch.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase()).join('');
     }
     return payload;
 }
@@ -28,13 +51,24 @@ export function encodeBytecodePayload(payload, preset) {
 // Base64/AZT decoder runs. Symbol names are supplied by the VM emitter.
 export function emitBytecodePayloadDecoder(preset, v) {
     validateBytecodePreset(preset);
-    if (preset === 'emoji') return [
-        `  local _em={} for _i=1,#${v.payload},8 do _em[#_em+1]=${v.char}((${v.byte}(${v.payload},_i+3)-128)*16+${v.byte}(${v.payload},_i+7)-128) end`,
-        `  ${v.payload}=${v.concat}(_em)`,
-    ];
-    if (preset === 'hex') return [
-        `  local _hx={} for _i=1,#${v.payload},2 do local _a=${v.byte}(${v.payload},_i) local _b=${v.byte}(${v.payload},_i+1) if _a>=65 then _a=_a-55 else _a=_a-48 end if _b>=65 then _b=_b-55 else _b=_b-48 end _hx[#_hx+1]=${v.char}(_a*16+_b) end`,
+    if (preset === 'default') return [];
+    const symbols = getNibbleAlphabet(preset);
+    if (preset === 'emoji') {
+        // Map each four-byte UTF-8 sequence to its nibble; unlike relying on
+        // the last byte alone this also supports editing in other emoji ranges.
+        const entries = symbols.map((symbol, i) => {
+            const bytes = new TextEncoder().encode(symbol);
+            const key = bytes[0] * 16777216 + bytes[1] * 65536 + bytes[2] * 256 + bytes[3];
+            return `[${key}]=${i}`;
+        }).join(',');
+        return [
+            `  local _emmap={${entries}} local _em={} for _i=1,#${v.payload},8 do local _a,_b,_c,_d=${v.byte}(${v.payload},_i,_i+3) local _e,_f,_g,_h=${v.byte}(${v.payload},_i+4,_i+7) _em[#_em+1]=${v.char}(_emmap[_a*16777216+_b*65536+_c*256+_d]*16+_emmap[_e*16777216+_f*65536+_g*256+_h]) end`,
+            `  ${v.payload}=${v.concat}(_em)`,
+        ];
+    }
+    const entries = symbols.map((symbol, i) => `[${symbol.charCodeAt(0)}]=${i}`).join(',');
+    return [
+        `  local _hxmap={${entries}} local _hx={} for _i=1,#${v.payload},2 do local _a=${v.byte}(${v.payload},_i) local _b=${v.byte}(${v.payload},_i+1) _hx[#_hx+1]=${v.char}(_hxmap[_a]*16+_hxmap[_b]) end`,
         `  ${v.payload}=${v.concat}(_hx)`,
     ];
-    return [];
 }

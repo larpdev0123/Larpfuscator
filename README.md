@@ -31,7 +31,19 @@ with a fixed seed). Both work with all protection presets, including the AZT
 envelope; emoji requires UTF-8 source handling. The
 returned `serialized.encodedPayload` remains in its original encoding. Preset
 encoding and generated decoders live in `luau/vm/custom-bytecode.js`; the VM
-emitter integrates them into the single output script.
+emitter integrates them into the single output script. To customize symbols in
+source, edit the constants in that module:
+
+- `EMOJI_ALPHABET`: 16 unique, single Unicode code points encoded as four-byte
+  UTF-8 (no variation selectors or multi-code-point emoji). The VM decoder is
+  generated from this list, so emoji from different Unicode ranges work too.
+- `HEX_ALPHABET`: a permutation of `0123456789ABCDEF` (index gives nibble value).
+- `DEFAULT_BASE64_ALPHABET`: 64 unique printable ASCII characters, excluding
+  `=`, `"`, and `\`; this is shuffled per build. This applies to the normal
+  Base64 payload; the separate AZT envelope used by `maximum` has its own codec.
+
+Invalid alphabets are rejected. These are source-code settings, not web UI inputs;
+changing them requires redeploying the site.
 
 Individual protection flags can be overridden on top of any preset, e.g.
 `{ preset: 'light', antiTiming: true, decoyProtos: true }`.

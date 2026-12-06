@@ -7,7 +7,7 @@ import { encryptStringBytes } from '../obfuscator/constants.js';
 import { encryptStringTier7 } from '../obfuscator/hashSuite.js';
 import { AZT_B85_ALPHABET, wrapAzFrame } from './aztCodec.js';
 
-const BASE64_STD = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+import { DEFAULT_BASE64_ALPHABET, validateDefaultBase64Alphabet } from './custom-bytecode.js';
 const textEncoder = new TextEncoder();
 
 class ByteWriter {
@@ -470,7 +470,8 @@ export function serializeBundle(bundle) {
         };
     } else {
         // Acak alfabet Base64 khusus untuk build ini
-        alphabet = rng.shuffle(BASE64_STD.split('')).join('');
+        validateDefaultBase64Alphabet();
+        alphabet = rng.shuffle(DEFAULT_BASE64_ALPHABET.split('')).join('');
         encodedPayload = encodeCustomBase64(encryptedBytes, alphabet);
     }
 
