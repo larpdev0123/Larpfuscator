@@ -2,7 +2,8 @@
 // bytecode; they do not change the VM instruction set or protection level.
 // Edit these alphabets to customize the presentation. Emoji entries must each
 // be one unique four-byte UTF-8 code point (no variation selectors or ZWJ).
-// The hex-style alphabet uses 16 unique uppercase letters or digits. The default alphabet
+// The hex-style pattern uses uppercase letters or digits; repeated characters
+// are deduplicated and missing symbols are filled automatically. The default alphabet
 // is shuffled per build and must contain 64 unique, Lua-string-safe ASCII chars.
 export const EMOJI_ALPHABET = Object.freeze(Array.from('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏'));
 export const HEX_ALPHABET = 'D15Q0000FFFF00080000';
@@ -24,11 +25,19 @@ export function validateDefaultBase64Alphabet() {
 function getNibbleAlphabet(preset) {
     if (preset === 'emoji') return validateAlphabet(EMOJI_ALPHABET, 'emoji', 16,
         ch => ch.codePointAt(0) >= 0x10000 && ch.codePointAt(0) <= 0x10ffff);
-    try {
-        return validateAlphabet(HEX_ALPHABET, 'hex', 16, ch => /^[0-9A-Z]$/.test(ch));
-    } catch {
-        throw new Error('Invalid hex alphabet: use exactly 16 unique uppercase letters or digits (e.g. 0123456789ABCDEQ)');
+    // A pattern may contain repetitions (e.g. D15Q0000FFFF00080000).
+    // Preserve first appearances, then fill missing nibble symbols in stable
+    // order. Every emitted symbol must still have one unambiguous value.
+    if (!/^[0-9A-Z]+$/.test(HEX_ALPHABET)) {
+        throw new Error('Invalid hex pattern: use uppercase letters A-Z and digits 0-9');
     }
+    const symbols = Array.from(new Set(HEX_ALPHABET));
+    if (symbols.length > 16) throw new Error('Invalid hex pattern: at most 16 distinct characters are allowed');
+    for (const ch of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ') {
+        if (symbols.length === 16) break;
+        if (!symbols.includes(ch)) symbols.push(ch);
+    }
+    return symbols;
 }
 
 export const BYTECODE_PRESETS = Object.freeze(['default', 'emoji', 'hex']);
