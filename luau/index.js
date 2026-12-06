@@ -7,6 +7,7 @@ import { compile, LuauCompiler, disassemble, OpCode, LuauCompileError } from './
 import { protect, DEFAULT_PROTECTION_OPTIONS } from './obfuscator/index.js';
 import { emitLuauVM, serializeBundle, wrapAzFrame, unwrapAzFrame } from './vm/index.js';
 import { minifyLuau } from './minifier/index.js';
+import { validateBytecodePreset } from './vm/custom-bytecode.js';
 
 export const PRESETS = Object.freeze({
     light: Object.freeze({
@@ -179,9 +180,7 @@ export function obfuscateLuau(source, options = {}) {
         ...overrides
     } = options;
 
-    if (!['default', 'emoji', 'hex'].includes(bytecodePreset)) {
-        throw new Error(`Unknown bytecode preset '${bytecodePreset}'. Valid presets: default, emoji, hex`);
-    }
+    validateBytecodePreset(bytecodePreset);
 
     const proto = compile(source, { chunkName });
     const protectionOptions = {

@@ -1,3 +1,4 @@
+import { validateBytecodePreset, encodeBytecodePayload, emitBytecodePayloadDecoder } from './custom-bytecode.js';
 // src/luau/vm/emitter.js
 // Tahap 5 (Bagian 2): Polymorphic Luau VM Runtime Code Generator.
 // Menghasilkan script Luau standalone yang men-dekripsi & mengeksekusi ProtectedBundle.
@@ -663,7 +664,7 @@ function emitFsmDispatchLoop(v, opDecodeExpr, dispatchTree, rng, fsmOpts = {}) {
  */
 export function emitLuauVM(bundle, options = {}) {
     const bytecodePreset = options.bytecodePreset ?? 'default';
-    if (!['default', 'emoji', 'hex'].includes(bytecodePreset)) throw new Error(`Unknown bytecode preset '${bytecodePreset}'`);
+    validateBytecodePreset(bytecodePreset);
     const minify = options.minify !== undefined ? options.minify : true;
     const watermark = options.watermark !== undefined
         ? options.watermark
@@ -1251,27 +1252,12 @@ export function emitLuauVM(bundle, options = {}) {
         : [];
 
     const useSplitPayload = Boolean(bundle.options.splitPayload);
-    // Emoji is a reversible presentation layer over the existing encrypted payload.
-    // Each ASCII byte becomes two four-byte UTF-8 emoji (one per nibble).
-    const payloadText = bytecodePreset === 'emoji'
-        ? Array.from(serialized.encodedPayload, ch => {
-            const n = ch.charCodeAt(0);
-            return String.fromCodePoint(0x1f600 + (n >> 4), 0x1f600 + (n & 15));
-        }).join('')
-        : bytecodePreset === 'hex'
-            ? Array.from(serialized.encodedPayload, ch => ch.charCodeAt(0).toString(16).padStart(2, '0').toUpperCase()).join('')
-            : serialized.encodedPayload;
-    // The generic splitter indexes UTF-16 code units; don't split surrogate pairs.
+    const payloadText = encodeBytecodePayload(serialized.encodedPayload, bytecodePreset);
+    // The generic splitter indexes UTF-16 code units; don't split emoji pairs.
     const payloadDeclLines = useSplitPayload && bytecodePreset === 'default'
         ? emitSplitStringDecl(v.payload, payloadText, rng, v.concat, ng, 14, 32)
         : [`  local ${v.payload}="${payloadText}"`];
-    const payloadDecodeLines = bytecodePreset === 'emoji' ? [
-        `  local _em={} for _i=1,#${v.payload},8 do _em[#_em+1]=${v.char}((${v.byte}(${v.payload},_i+3)-128)*16+${v.byte}(${v.payload},_i+7)-128) end`,
-        `  ${v.payload}=${v.concat}(_em)`,
-    ] : bytecodePreset === 'hex' ? [
-        `  local _hx={} for _i=1,#${v.payload},2 do local _a=${v.byte}(${v.payload},_i) local _b=${v.byte}(${v.payload},_i+1) if _a>=65 then _a=_a-55 else _a=_a-48 end if _b>=65 then _b=_b-55 else _b=_b-48 end _hx[#_hx+1]=${v.char}(_a*16+_b) end`,
-        `  ${v.payload}=${v.concat}(_hx)`,
-    ] : [];
+    const payloadDecodeLines = emitBytecodePayloadDecoder(bytecodePreset, v);
     const alphabetDeclLines = useSplitPayload
         ? emitSplitStringDecl(v.alphabet, serialized.alphabet, rng, v.concat, ng, 8, 16)
         : [`  local ${v.alphabet}="${serialized.alphabet}"`];

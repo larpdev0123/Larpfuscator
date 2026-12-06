@@ -29,7 +29,9 @@ increase output size, and are visual representations rather than additional
 protection layers. The encrypted payload varies between builds (or is reproducible
 with a fixed seed). Both work with all protection presets, including the AZT
 envelope; emoji requires UTF-8 source handling. The
-returned `serialized.encodedPayload` remains in its original encoding.
+returned `serialized.encodedPayload` remains in its original encoding. Preset
+encoding and generated decoders live in `luau/vm/custom-bytecode.js`; the VM
+emitter integrates them into the single output script.
 
 Individual protection flags can be overridden on top of any preset, e.g.
 `{ preset: 'light', antiTiming: true, decoyProtos: true }`.
@@ -131,3 +133,19 @@ Individual protection flags can be overridden on top of any preset, e.g.
   and is auto-disabled otherwise.
 - Anti-timing assumes an interpreted VM (Roblox Luau); the 40–60× slack + two-consecutive-trip
   rule avoids false positives from GC pauses and normal JIT variance.
+
+## Compatibility tests
+
+Run `node --test tests/*.test.js` for the JavaScript tests. Set `LUAU_BIN` to
+an official Luau CLI executable to also compare self-contained language feature
+fixtures against the generated VM across all protection and bytecode presets:
+
+```sh
+LUAU_BIN=/path/to/luau node --test tests/luau-runtime.test.js
+```
+
+To check a larger private script without committing or executing it, set
+`LUAU_SOURCE_FIXTURE=/path/to/script.luau`; the test obfuscates it with all
+preset combinations. Set `LUAU_COMPILE_BIN=/path/to/luau-compile` to also
+check that the generated scripts compile with the official compiler. These tests cannot verify Roblox services, executor APIs,
+remote code, or actual in-game behavior; those require the target environment.
