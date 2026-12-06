@@ -1,4 +1,4 @@
-import { validateBytecodePreset, encodeBytecodePayload, emitBytecodePayloadDecoder } from './custom-bytecode.js';
+import { validateBytecodePreset, encodeBytecodePayload, encodeBytecodeBytes, emitBytecodePayloadDecoder } from './custom-bytecode.js';
 // src/luau/vm/emitter.js
 // Tahap 5 (Bagian 2): Polymorphic Luau VM Runtime Code Generator.
 // Menghasilkan script Luau standalone yang men-dekripsi & mengeksekusi ProtectedBundle.
@@ -678,7 +678,7 @@ export function emitLuauVM(bundle, options = {}) {
     if (_cc && (_cc.mode === 'azt3' || _cc.mode === 'rc4hmac' || _cc.authTag) && !_cc.masterKey) {
         throw new Error('Mode cipher string Tier 6/7 membutuhkan constantCipher.masterKey — bangun bundle lewat protect() (stringCipherMode/stringCipher3Pass/stringAuthTag).');
     }
-    const serialized = serializeBundle(bundle);
+    const serialized = serializeBundle(bundle, { includePayloadBytes: bytecodePreset === 'hex' });
     const { profile } = bundle;
     const {
         constantCipher,
@@ -1252,7 +1252,9 @@ export function emitLuauVM(bundle, options = {}) {
         : [];
 
     const useSplitPayload = Boolean(bundle.options.splitPayload);
-    const payloadText = encodeBytecodePayload(serialized.encodedPayload, bytecodePreset);
+    const payloadText = bytecodePreset === 'hex'
+        ? encodeBytecodeBytes(serialized.payloadBytes)
+        : encodeBytecodePayload(serialized.encodedPayload, bytecodePreset);
     // The generic splitter indexes UTF-16 code units; don't split emoji pairs.
     const payloadDeclLines = useSplitPayload && bytecodePreset === 'default'
         ? emitSplitStringDecl(v.payload, payloadText, rng, v.concat, ng, 14, 32)
@@ -1325,6 +1327,9 @@ export function emitLuauVM(bundle, options = {}) {
                 `  for _i=1,${v.outLen} do local _azb=${v.bytes}[_i] _azb=((_azb%16)*16)+${v.floor}(_azb/16) _azb=(${v.floor}(_azb/_azps)+(_azb%_azps)*_azpe)%256 ${v.bytes}[_i]=${v.bxor}(_azb,(${ac.rotMask}+(_i-1)*7)%256) end`,
             ];
         aztDecodeLines = [
+            ...(bytecodePreset === 'hex' ? [
+                `  local _azcb={} for _i=1,#${v.payload} do _azcb[_i]=${v.byte}(${v.payload},_i) end`,
+            ] : [
             `  local _azm={}`,
             `  for _i=1,85 do _azm[${v.byte}(${v.alphabet},_i)]=_i-1 end`,
             `  local _azdict={${dictEntries}}`,
@@ -1346,6 +1351,7 @@ export function emitLuauVM(bundle, options = {}) {
             `    _azcn=_azcn+1 _azcb[_azcn]=${v.floor}(_azv/65536)%256`,
             `    _azcn=_azcn+1 _azcb[_azcn]=${v.floor}(_azv/16777216)%256`,
             `  end`,
+            ]),
             `  local ${v.bytes}={}`,
             `  local ${v.outLen}=0`,
             `  local _azip=1`,
@@ -1399,7 +1405,10 @@ export function emitLuauVM(bundle, options = {}) {
         `  local ${v.numMask}={${constantCipher.numberMask.join(',')}}`,
         `  local ${v.superTbl}={${superEntries.join(',')}}`,
         // Payload decode: Base64 alfabet acak (default) atau envelope AZT Tier 5
-        ...(aztOn ? aztDecodeLines : base64DecodeLines),
+        ...(aztOn ? aztDecodeLines : bytecodePreset === 'hex' ? [
+            `  local ${v.bytes}={} local ${v.outLen}=#${v.payload}`,
+            `  for _i=1,${v.outLen} do ${v.bytes}[_i]=${v.byte}(${v.payload},_i) end`,
+        ] : base64DecodeLines),
         // Tier 3 Layer 2 envelope decryption (sebelum Layer 1 outer stream decryption)
         ...layer2DecodeLines,
         // Outer stream decryption (Layer 1)

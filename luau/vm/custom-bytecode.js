@@ -1,5 +1,5 @@
-// Payload presentation presets. These wrap the already serialized/encrypted
-// bytecode; they do not change the VM instruction set or protection level.
+// Payload presentation presets. These encode serialized/encrypted bytecode
+// or its transport; they do not change the VM instruction set or protection level.
 // Edit these alphabets to customize the presentation. Emoji entries must each
 // be one unique four-byte UTF-8 code point (no variation selectors or ZWJ).
 // The hex-style pattern uses uppercase letters or digits; repeated characters
@@ -58,6 +58,14 @@ export function encodeBytecodePayload(payload, preset) {
         }).join('');
     }
     return payload;
+}
+
+// Encode actual serialized bytes, without first expanding them to Base64.
+export function encodeBytecodeBytes(bytes) {
+    const symbols = getNibbleAlphabet('hex');
+    let out = '';
+    for (const byte of bytes) out += symbols[byte >>> 4] + symbols[byte & 15];
+    return out;
 }
 
 // The generated Luau decoder reverses the presentation before the regular

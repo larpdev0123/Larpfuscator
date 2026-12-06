@@ -24,12 +24,18 @@ const { code, stats } = obfuscateLuau(source, {
 
 The independent `bytecodePreset` selects how the encrypted VM payload appears in
 the generated script: `default` keeps the original encoding; `emoji` wraps it in
-emoji; `hex` renders it using a configurable 16-symbol alphabet (hexadecimal by default). Both decode at runtime,
+emoji; `hex` uses a configurable 16-symbol alphabet to encode the encrypted
+binary bytes directly, without first encoding those bytes as Base64. When AZT
+is enabled, it encodes the compressed AZT binary (before Base85/dictionary)
+so the AZT layer remains active. Both decode at runtime,
 increase output size, and are visual representations rather than additional
 protection layers. The encrypted payload varies between builds (or is reproducible
 with a fixed seed). Both work with all protection presets, including the AZT
-envelope; emoji requires UTF-8 source handling. The
-returned `serialized.encodedPayload` remains in its original encoding. Preset
+envelope; emoji requires UTF-8 source handling. For API compatibility,
+`serialized.encodedPayload` and `stats.payloadEncoding` still describe the
+serializer’s Base64/AZT representation, not necessarily the embedded transport.
+For `hex`, `serialized.payloadBytes` contains the binary bytes actually encoded,
+and `stats.bytecodeTransport` identifies the emitted representation. Preset
 encoding and generated decoders live in `luau/vm/custom-bytecode.js`; the VM
 emitter integrates them into the single output script. To customize symbols in
 source, edit the constants in that module:

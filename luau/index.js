@@ -215,6 +215,9 @@ export function obfuscateLuau(source, options = {}) {
             stringAuthTag: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.authTag),
             aztEnvelopeEnabled: Boolean(emitted.serialized.aztEnvelope),
             payloadEncoding: emitted.serialized.payloadEncoding,
+            bytecodeTransport: bytecodePreset === 'hex'
+                ? (emitted.serialized.aztEnvelope ? 'custom-base16-azt-bytes' : 'custom-base16-encrypted-bytes')
+                : bytecodePreset === 'emoji' ? 'emoji-wrapped-' + emitted.serialized.payloadEncoding : emitted.serialized.payloadEncoding,
             aztCompLen: emitted.serialized.aztEnvelope ? emitted.serialized.aztEnvelope.compLen : null,
             aztRawLen: emitted.serialized.aztEnvelope ? emitted.serialized.aztEnvelope.rawLen : null,
         },

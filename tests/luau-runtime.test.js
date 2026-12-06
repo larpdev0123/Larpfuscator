@@ -81,3 +81,22 @@ test('edited emoji and hex alphabets decode correctly', { skip: !luau && 'set LU
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('hex byte transport executes unminified with and without AZT', { skip: !luau && 'set LUAU_BIN to the Luau CLI' }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'larp-hex-runtime-'));
+    try {
+        const original = join(dir, 'source.luau');
+        writeFileSync(original, source);
+        const expected = spawnSync(luau, [original], { encoding: 'utf8', timeout: 30000 });
+        assert.equal(expected.status, 0, expected.stderr);
+        for (const preset of ['light', 'maximum']) {
+            const output = join(dir, `${preset}.luau`);
+            writeFileSync(output, obfuscateLuau(source, { preset, bytecodePreset: 'hex', minify: false, seed: 42 }).code);
+            const result = spawnSync(luau, [output], { encoding: 'utf8', timeout: 30000 });
+            assert.equal(result.status, 0, result.stderr);
+            assert.equal(result.stdout, expected.stdout);
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
