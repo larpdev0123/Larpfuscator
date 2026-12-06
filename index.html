@@ -246,10 +246,11 @@ h1{margin:12px 0 4px;font-size:36px;line-height:1.2;font-weight:600;}
       <div class="section-heading"><h2>Konfigurasi<span class="section-slash">/</span><span class="section-subtitle">VM Virtualization</span></h2><span class="settings-count" id="activeCount">MEDIUM · 02 AKTIF</span></div>
       <div class="settings-grid">
         <div class="setting-item" style="cursor:default"><span class="setting-number">01</span><span data-icon="shield"></span><span class="setting-title">Preset VM</span><div class="preset-switch"><button id="presetLight" aria-pressed="false">Light</button><button id="presetMedium" aria-pressed="true">Medium</button><button id="presetMaximum" aria-pressed="false">Maximum</button></div></div>
-        <label class="setting-item"><span class="setting-number">02</span><span data-icon="minimize"></span><span class="setting-title">Minifikasi VM</span><button class="switch" id="swMinify" data-state="checked"><span></span></button></label>
-        <label class="setting-item"><span class="setting-number">03</span><span data-icon="fingerprint"></span><span class="setting-title">Enkripsi string</span><button class="switch" id="swEncode" data-state="checked"><span></span></button></label>
+        <div class="setting-item" style="cursor:default"><span class="setting-number">02</span><span data-icon="braces"></span><span class="setting-title">Bytecode</span><div class="preset-switch"><button id="bytecodeDefault" aria-pressed="true">Default</button><button id="bytecodeEmoji" aria-pressed="false">Emoji</button></div></div>
+        <label class="setting-item"><span class="setting-number">03</span><span data-icon="minimize"></span><span class="setting-title">Minifikasi VM</span><button class="switch" id="swMinify" data-state="checked"><span></span></button></label>
+        <label class="setting-item"><span class="setting-number">04</span><span data-icon="fingerprint"></span><span class="setting-title">Enkripsi string</span><button class="switch" id="swEncode" data-state="checked"><span></span></button></label>
       </div>
-      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass). Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
+      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass). Bytecode Default memakai encoding biasa; Emoji mengubah tampilan payload, bukan tingkat proteksi, dan memperbesar output. Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
     </section>
     <div class="workspace-bottom"><div><span data-icon="shield"></span><span>Tanpa unggahan. Tanpa penyimpanan.</span></div><span class="syntax-note">LUA 5.1 <span>·</span> LUAU</span></div>
   </main>
@@ -282,6 +283,7 @@ function obfuscate(source, options) {
   if (!source.trim()) throw new Error('Kode sumber masih kosong.');
   const result = obfuscateLuau(source, {
     preset: options.preset || 'medium',
+    bytecodePreset: options.bytecodePreset || 'default',
     minify: options.minify !== false,
     encryptStrings: options.encodeStrings !== false,
   });
@@ -319,7 +321,7 @@ document.querySelectorAll('[data-icon]').forEach((node) => { node.innerHTML = IC
 const byteSize = (size) => size < 1024 ? `${size} B` : `${(size / 1024).toFixed(2)} KB`;
 const state = {
   language: 'luau',
-  preset: 'medium', minify: true, encodeStrings: true,
+  preset: 'medium', bytecodePreset: 'default', minify: true, encodeStrings: true,
   source: examples.luau, filename: 'untitled.luau',
   result: null, signature: '', busy: false,
 };
@@ -345,7 +347,7 @@ function setActiveTab(tab) {
 el('tabSource').addEventListener('click', () => setActiveTab('source'));
 el('tabOutput').addEventListener('click', () => setActiveTab('output'));
 
-function currentSignature() { return JSON.stringify([state.source, { language: state.language, preset: state.preset, minify: state.minify, encodeStrings: state.encodeStrings }]); }
+function currentSignature() { return JSON.stringify([state.source, { language: state.language, preset: state.preset, bytecodePreset: state.bytecodePreset, minify: state.minify, encodeStrings: state.encodeStrings }]); }
 function isStale() { return state.result !== null && state.result.signature !== currentSignature(); }
 
 function renderSource() {
@@ -388,7 +390,7 @@ function run() {
   state.busy = true; hideError(); renderOutput();
   setTimeout(() => {
     try {
-      const options = { preset: state.preset, minify: state.minify, encodeStrings: state.encodeStrings };
+      const options = { preset: state.preset, bytecodePreset: state.bytecodePreset, minify: state.minify, encodeStrings: state.encodeStrings };
       const r = obfuscate(state.source, options);
       state.result = { ...r, signature: currentSignature() };
     } catch (e) {
@@ -465,6 +467,16 @@ function setPreset(p) {
 el('presetLight').addEventListener('click', () => setPreset('light'));
 el('presetMedium').addEventListener('click', () => setPreset('medium'));
 el('presetMaximum').addEventListener('click', () => setPreset('maximum'));
+
+function setBytecodePreset(p) {
+  if (state.busy) return;
+  state.bytecodePreset = p;
+  el('bytecodeDefault').setAttribute('aria-pressed', p === 'default');
+  el('bytecodeEmoji').setAttribute('aria-pressed', p === 'emoji');
+  renderOutput();
+}
+el('bytecodeDefault').addEventListener('click', () => setBytecodePreset('default'));
+el('bytecodeEmoji').addEventListener('click', () => setBytecodePreset('emoji'));
 
 el('copyBtn').addEventListener('click', async () => {
   if (!state.result || isStale()) return;
