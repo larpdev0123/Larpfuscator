@@ -54,3 +54,27 @@ test('bytecode alphabet constants are explicit and valid', async () => {
     assert.equal(encodeBytecodePayload('A', 'emoji'), '😄😁');
     assert.equal(encodeBytecodePayload('A', 'hex'), '41');
 });
+
+test('custom hex alphabet accepts Q but rejects repeated or unsafe symbols', async () => {
+    const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const { pathToFileURL } = await import('node:url');
+    const dir = mkdtempSync(join(tmpdir(), 'larp-hex-'));
+    try {
+        const src = readFileSync(new URL('../luau/vm/custom-bytecode.js', import.meta.url), 'utf8');
+        for (const [index, alphabet, valid] of [
+            [0, '0123456789ABCDEQ', true],
+            [1, 'D15Q0000FFFF00080000', false],
+            [2, '0123456789ABCDEa', false],
+        ]) {
+            const path = join(dir, `${index}.mjs`);
+            writeFileSync(path, src.replace("'0123456789ABCDEF'", `'${alphabet}'`));
+            const { encodeBytecodePayload } = await import(pathToFileURL(path).href);
+            if (valid) assert.equal(encodeBytecodePayload('\x0f', 'hex'), '0Q');
+            else assert.throws(() => encodeBytecodePayload('test', 'hex'), /16 unique uppercase letters or digits/);
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

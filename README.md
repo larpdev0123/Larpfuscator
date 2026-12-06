@@ -24,7 +24,7 @@ const { code, stats } = obfuscateLuau(source, {
 
 The independent `bytecodePreset` selects how the encrypted VM payload appears in
 the generated script: `default` keeps the original encoding; `emoji` wraps it in
-emoji; `hex` renders it as uppercase hexadecimal digits. Both decode at runtime,
+emoji; `hex` renders it using a configurable 16-symbol alphabet (hexadecimal by default). Both decode at runtime,
 increase output size, and are visual representations rather than additional
 protection layers. The encrypted payload varies between builds (or is reproducible
 with a fixed seed). Both work with all protection presets, including the AZT
@@ -37,7 +37,11 @@ source, edit the constants in that module:
 - `EMOJI_ALPHABET`: 16 unique, single Unicode code points encoded as four-byte
   UTF-8 (no variation selectors or multi-code-point emoji). The VM decoder is
   generated from this list, so emoji from different Unicode ranges work too.
-- `HEX_ALPHABET`: a permutation of `0123456789ABCDEF` (index gives nibble value).
+- `HEX_ALPHABET`: exactly 16 different uppercase letters or digits, e.g.
+  `0123456789ABCDEQ`. Each character represents a nibble by its position;
+  characters such as `Q` make it a custom base-16 encoding, not standard hex.
+  This is an alphabet, not the complete payload: do not repeat characters here.
+  The generated payload itself can and will contain repeated characters.
 - `DEFAULT_BASE64_ALPHABET`: 64 unique printable ASCII characters, excluding
   `=`, `"`, and `\`; this is shuffled per build. This applies to the normal
   Base64 payload; the separate AZT envelope used by `maximum` has its own codec.
