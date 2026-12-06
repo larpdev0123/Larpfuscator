@@ -1,0 +1,30 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { obfuscateLuau } from '../luau/index.js';
+
+for (const preset of ['light', 'medium', 'maximum']) {
+    for (const minify of [false, true]) {
+        test(`emoji payload roundtrip: ${preset}, minify=${minify}`, () => {
+            const options = { preset, seed: 12345, minify };
+            const original = obfuscateLuau('print("Hello")', options);
+            const emoji = obfuscateLuau('print("Hello")', { ...options, bytecodePreset: 'emoji' });
+            assert.equal(emoji.bytecodePreset, 'emoji');
+            assert.equal(emoji.serialized.encodedPayload, original.serialized.encodedPayload);
+            const match = emoji.code.match(/[\u{1f600}-\u{1f60f}]+/u);
+            assert.ok(match, 'emoji payload present in generated code');
+            const bytes = Buffer.from(match[0], 'utf8');
+            assert.equal(bytes.length % 8, 0);
+            let decoded = '';
+            for (let i = 0; i < bytes.length; i += 8) {
+                decoded += String.fromCharCode((bytes[i + 3] - 128) * 16 + bytes[i + 7] - 128);
+            }
+            assert.equal(decoded, original.serialized.encodedPayload);
+            assert.equal(original.bytecodePreset, 'default');
+            assert.doesNotMatch(original.code, /[\u{1f600}-\u{1f60f}]/u);
+        });
+    }
+}
+
+test('invalid bytecode preset is rejected', () => {
+    assert.throws(() => obfuscateLuau('return 1', { bytecodePreset: 'invalid' }), /Unknown bytecode preset/);
+});

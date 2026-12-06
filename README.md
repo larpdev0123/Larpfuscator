@@ -15,11 +15,19 @@ import { obfuscateLuau } from './luau/index.js';
 
 const { code, stats } = obfuscateLuau(source, {
     preset: 'medium', // 'light' | 'medium' | 'maximum'
+    bytecodePreset: 'default', // 'default' | 'emoji'
     seed: 12345,      // optional, for reproducible builds
     minify: true,
     watermark: '-- (c) you',
 });
 ```
+
+The independent `bytecodePreset` selects how the encrypted VM payload appears in
+the generated script: `default` keeps the original encoding; `emoji` wraps it in
+emoji and decodes it at runtime. Emoji increases output size and is a visual
+representation, not an additional protection layer. It works with all protection
+presets, including the AZT envelope, and requires UTF-8 source handling. The
+returned `serialized.encodedPayload` remains in its original encoding.
 
 Individual protection flags can be overridden on top of any preset, e.g.
 `{ preset: 'light', antiTiming: true, decoyProtos: true }`.
