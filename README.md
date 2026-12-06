@@ -37,11 +37,11 @@ source, edit the constants in that module:
 - `EMOJI_ALPHABET`: 16 unique, single Unicode code points encoded as four-byte
   UTF-8 (no variation selectors or multi-code-point emoji). The VM decoder is
   generated from this list, so emoji from different Unicode ranges work too.
-- `HEX_ALPHABET`: exactly 16 different uppercase letters or digits, e.g.
-  `0123456789ABCDEQ`. Each character represents a nibble by its position;
-  characters such as `Q` make it a custom base-16 encoding, not standard hex.
-  This is an alphabet, not the complete payload: do not repeat characters here.
-  The generated payload itself can and will contain repeated characters.
+- `HEX_ALPHABET`: an uppercase alphanumeric pattern, e.g. `D15Q0000FFFF00080000`.
+  Duplicate characters are removed in first-seen order, and missing symbols are
+  filled from `0-9A-Z` until there are 16. At most 16 different characters are
+  allowed. This configures the encoding alphabet, not the exact generated payload
+  or its prefix. A character such as `Q` makes it custom base-16, not standard hex.
 - `DEFAULT_BASE64_ALPHABET`: 64 unique printable ASCII characters, excluding
   `=`, `"`, and `\`; this is shuffled per build. This applies to the normal
   Base64 payload; the separate AZT envelope used by `maximum` has its own codec.

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { obfuscateLuau } from '../luau/index.js';
+import { encodeBytecodePayload } from '../luau/vm/custom-bytecode.js';
 
 for (const preset of ['light', 'medium', 'maximum']) {
     for (const minify of [false, true]) {
@@ -34,9 +35,8 @@ for (const preset of ['light', 'medium', 'maximum']) {
         test(`hex payload roundtrip: ${preset}, minify=${minify}`, () => {
             const options = { preset, seed: 12345, minify, bytecodePreset: 'hex' };
             const result = obfuscateLuau('print("Hello")', options);
-            const hex = Buffer.from(result.serialized.encodedPayload, 'ascii').toString('hex').toUpperCase();
+            const hex = encodeBytecodePayload(result.serialized.encodedPayload, 'hex');
             assert.ok(result.code.includes(`"${hex}"`));
-            assert.equal(Buffer.from(hex, 'hex').toString('ascii'), result.serialized.encodedPayload);
             assert.equal(result.bytecodePreset, 'hex');
             assert.equal(obfuscateLuau('print("Hello")', options).code, result.code);
             const other = obfuscateLuau('print("Hello")', { ...options, seed: 54321 });
@@ -48,14 +48,14 @@ for (const preset of ['light', 'medium', 'maximum']) {
 test('bytecode alphabet constants are explicit and valid', async () => {
     const { EMOJI_ALPHABET, HEX_ALPHABET, DEFAULT_BASE64_ALPHABET, encodeBytecodePayload, validateDefaultBase64Alphabet } = await import('../luau/vm/custom-bytecode.js');
     assert.equal(EMOJI_ALPHABET.join(''), '😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏');
-    assert.equal(HEX_ALPHABET, '0123456789ABCDEF');
+    assert.match(HEX_ALPHABET, /^[0-9A-Z]+$/);
     assert.equal(new Set(DEFAULT_BASE64_ALPHABET).size, 64);
     validateDefaultBase64Alphabet();
     assert.equal(encodeBytecodePayload('A', 'emoji'), '😄😁');
-    assert.equal(encodeBytecodePayload('A', 'hex'), '41');
+    assert.equal(encodeBytecodePayload('A', 'hex').length, 2);
 });
 
-test('custom hex alphabet accepts Q but rejects repeated or unsafe symbols', async () => {
+test('custom hex pattern accepts repetitions but rejects unsafe or too many distinct symbols', async () => {
     const { mkdtempSync, readFileSync, writeFileSync, rmSync } = await import('node:fs');
     const { join } = await import('node:path');
     const { tmpdir } = await import('node:os');
@@ -65,14 +65,15 @@ test('custom hex alphabet accepts Q but rejects repeated or unsafe symbols', asy
         const src = readFileSync(new URL('../luau/vm/custom-bytecode.js', import.meta.url), 'utf8');
         for (const [index, alphabet, valid] of [
             [0, '0123456789ABCDEQ', true],
-            [1, 'D15Q0000FFFF00080000', false],
+            [1, 'D15Q0000FFFF00080000', true],
             [2, '0123456789ABCDEa', false],
+            [3, '0123456789ABCDEFG', false],
         ]) {
             const path = join(dir, `${index}.mjs`);
-            writeFileSync(path, src.replace("'0123456789ABCDEF'", `'${alphabet}'`));
+            writeFileSync(path, src.replace(/export const HEX_ALPHABET = '[^']*'/, `export const HEX_ALPHABET = '${alphabet}'`));
             const { encodeBytecodePayload } = await import(pathToFileURL(path).href);
-            if (valid) assert.equal(encodeBytecodePayload('\x0f', 'hex'), '0Q');
-            else assert.throws(() => encodeBytecodePayload('test', 'hex'), /16 unique uppercase letters or digits/);
+            if (valid) assert.equal(encodeBytecodePayload('\x0f', 'hex'), index === 0 ? '0Q' : 'DC');
+            else assert.throws(() => encodeBytecodePayload('test', 'hex'), /Invalid hex pattern/);
         }
     } finally {
         rmSync(dir, { recursive: true, force: true });

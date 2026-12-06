@@ -65,7 +65,7 @@ test('edited emoji and hex alphabets decode correctly', { skip: !luau && 'set LU
         const original = readFileSync(new URL('../luau/vm/custom-bytecode.js', import.meta.url), 'utf8');
         const edited = original
             .replace('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏', '🚀🐱🌟🌈🍀🎉🦊🐼🐙🍕🌍🔥💎🎵⚽🦁'.replace('⚽', '🛸'))
-            .replace("'0123456789ABCDEF'", "'QEDCBA9876543210'");
+            .replace(/export const HEX_ALPHABET = '[^']*'/, "export const HEX_ALPHABET = 'D15Q0000FFFF00080000'");
         writeFileSync(path, edited);
         const { encodeBytecodePayload, emitBytecodePayloadDecoder } = await import(`file://${path}`);
         for (const preset of ['emoji', 'hex']) {
