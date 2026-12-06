@@ -5,7 +5,7 @@ import { ConstantType } from '../compiler/opcodes.js';
 import { SeededRng } from '../obfuscator/prng.js';
 import { encryptStringBytes } from '../obfuscator/constants.js';
 import { encryptStringTier7 } from '../obfuscator/hashSuite.js';
-import { AZT_B85_ALPHABET, wrapAzFrame } from './aztCodec.js';
+import { AZT_B85_ALPHABET, wrapAzFrame, decodeBase85Dict } from './aztCodec.js';
 
 import { DEFAULT_BASE64_ALPHABET, validateDefaultBase64Alphabet } from './custom-bytecode.js';
 const textEncoder = new TextEncoder();
@@ -266,7 +266,7 @@ function makeDecoyProto(rng, nonSuperVops, constantCipher, encryptStrings) {
  * Men-serialisasi ProtectedBundle dari Tahap 4 menjadi payload biner terenkripsi
  * + encoding alphabet acak + metadata format untuk VM Emitter.
  */
-export function serializeBundle(bundle) {
+export function serializeBundle(bundle, options = {}) {
     const rng = new SeededRng((bundle.seed ^ 0xa5a55a5a) >>> 0);
     const { proto, profile } = bundle;
     const { constantCipher, opcodeCipher, antiTamper, upvalueCipher, protoBind, reverseOpcodeMap } = profile;
@@ -477,6 +477,9 @@ export function serializeBundle(bundle) {
 
     return {
         encodedPayload,
+        ...(options.includePayloadBytes ? { payloadBytes: aztEnvelope
+            ? decodeBase85Dict(encodedPayload, aztEnvelope.dict, aztEnvelope.compLen)
+            : Uint8Array.from(encryptedBytes) } : {}),
         alphabet,
         aztEnvelope,
         payloadEncoding: aztEnvelope ? 'azt-base85-dict' : 'custom-base64',

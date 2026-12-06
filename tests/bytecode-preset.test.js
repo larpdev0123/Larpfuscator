@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { obfuscateLuau } from '../luau/index.js';
-import { encodeBytecodePayload } from '../luau/vm/custom-bytecode.js';
+import { encodeBytecodeBytes } from '../luau/vm/custom-bytecode.js';
+import { decodeCustomBase64 } from '../luau/vm/serializer.js';
+import { decodeBase85Dict } from '../luau/vm/aztCodec.js';
 
 for (const preset of ['light', 'medium', 'maximum']) {
     for (const minify of [false, true]) {
@@ -35,7 +37,12 @@ for (const preset of ['light', 'medium', 'maximum']) {
         test(`hex payload roundtrip: ${preset}, minify=${minify}`, () => {
             const options = { preset, seed: 12345, minify, bytecodePreset: 'hex' };
             const result = obfuscateLuau('print("Hello")', options);
-            const hex = encodeBytecodePayload(result.serialized.encodedPayload, 'hex');
+            const s = result.serialized;
+            const bytes = s.aztEnvelope ? decodeBase85Dict(s.encodedPayload, s.aztEnvelope.dict, s.aztEnvelope.compLen) : decodeCustomBase64(s.encodedPayload, s.alphabet);
+            assert.deepEqual(Array.from(s.payloadBytes), Array.from(bytes));
+            const hex = encodeBytecodeBytes(bytes);
+            assert.equal(hex.length, bytes.length * 2);
+            assert.equal(result.stats.bytecodeTransport, s.aztEnvelope ? 'custom-base16-azt-bytes' : 'custom-base16-encrypted-bytes');
             assert.ok(result.code.includes(`"${hex}"`));
             assert.equal(result.bytecodePreset, 'hex');
             assert.equal(obfuscateLuau('print("Hello")', options).code, result.code);
@@ -78,4 +85,15 @@ test('custom hex pattern accepts repetitions but rejects unsafe or too many dist
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
+});
+
+test('custom base16 represents all 256 byte values, not Base64 text', async () => {
+    const { HEX_ALPHABET, encodeBytecodeBytes } = await import('../luau/vm/custom-bytecode.js');
+    const alphabet = [...new Set(HEX_ALPHABET + '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ')].slice(0, 16);
+    const input = Uint8Array.from({ length: 256 }, (_, i) => i);
+    const encoded = encodeBytecodeBytes(input);
+    assert.equal(encoded.length, 512);
+    const decoded = Uint8Array.from({ length: 256 }, (_, i) =>
+        alphabet.indexOf(encoded[i * 2]) * 16 + alphabet.indexOf(encoded[i * 2 + 1]));
+    assert.deepEqual(decoded, input);
 });
