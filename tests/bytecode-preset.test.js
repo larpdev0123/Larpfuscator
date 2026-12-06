@@ -28,3 +28,19 @@ for (const preset of ['light', 'medium', 'maximum']) {
 test('invalid bytecode preset is rejected', () => {
     assert.throws(() => obfuscateLuau('return 1', { bytecodePreset: 'invalid' }), /Unknown bytecode preset/);
 });
+
+for (const preset of ['light', 'medium', 'maximum']) {
+    for (const minify of [false, true]) {
+        test(`hex payload roundtrip: ${preset}, minify=${minify}`, () => {
+            const options = { preset, seed: 12345, minify, bytecodePreset: 'hex' };
+            const result = obfuscateLuau('print("Hello")', options);
+            const hex = Buffer.from(result.serialized.encodedPayload, 'ascii').toString('hex').toUpperCase();
+            assert.ok(result.code.includes(`"${hex}"`));
+            assert.equal(Buffer.from(hex, 'hex').toString('ascii'), result.serialized.encodedPayload);
+            assert.equal(result.bytecodePreset, 'hex');
+            assert.equal(obfuscateLuau('print("Hello")', options).code, result.code);
+            const other = obfuscateLuau('print("Hello")', { ...options, seed: 54321 });
+            assert.notEqual(other.serialized.encodedPayload, result.serialized.encodedPayload);
+        });
+    }
+}
