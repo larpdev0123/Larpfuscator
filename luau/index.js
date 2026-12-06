@@ -156,7 +156,7 @@ export const PRESETS = Object.freeze({
  * @param {string} source - Kode sumber Luau
  * @param {object} [options]
  * @param {'light'|'medium'|'maximum'} [options.preset='medium']
- * @param {'default'|'emoji'} [options.bytecodePreset='default'] - Payload representation, independent of protection preset
+ * @param {'default'|'emoji'|'hex'} [options.bytecodePreset='default'] - Payload representation, independent of protection preset
  * @param {number} [options.seed]
  * @param {boolean} [options.minify=true]
  * @param {string} [options.watermark]
@@ -179,8 +179,8 @@ export function obfuscateLuau(source, options = {}) {
         ...overrides
     } = options;
 
-    if (!['default', 'emoji'].includes(bytecodePreset)) {
-        throw new Error(`Unknown bytecode preset '${bytecodePreset}'. Valid presets: default, emoji`);
+    if (!['default', 'emoji', 'hex'].includes(bytecodePreset)) {
+        throw new Error(`Unknown bytecode preset '${bytecodePreset}'. Valid presets: default, emoji, hex`);
     }
 
     const proto = compile(source, { chunkName });

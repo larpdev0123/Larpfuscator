@@ -120,9 +120,10 @@ h1{margin:12px 0 4px;font-size:36px;line-height:1.2;font-weight:600;}
 .section-slash{color:var(--subtle);font-weight:400;}
 .section-subtitle{color:var(--muted-foreground);font-weight:400;font-size:12px;}
 .settings-count{font:8px var(--font-mono);color:var(--muted-foreground);}
-.settings-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;}
+.settings-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
 .setting-item{display:flex;align-items:center;gap:10px;padding:18px 16px;border:1px solid var(--border);border-radius:5px;cursor:pointer;transition:background .2s;}
 .setting-item:hover{background:var(--accent);}
+.setting-item:has(.preset-switch){flex-wrap:wrap;}
 .setting-number{font:8px var(--font-mono);color:var(--subtle);}
 .setting-item svg{color:var(--muted-foreground);flex-shrink:0;width:17px;height:17px;}
 .setting-title{font-size:11px;}
@@ -246,11 +247,11 @@ h1{margin:12px 0 4px;font-size:36px;line-height:1.2;font-weight:600;}
       <div class="section-heading"><h2>Konfigurasi<span class="section-slash">/</span><span class="section-subtitle">VM Virtualization</span></h2><span class="settings-count" id="activeCount">MEDIUM · 02 AKTIF</span></div>
       <div class="settings-grid">
         <div class="setting-item" style="cursor:default"><span class="setting-number">01</span><span data-icon="shield"></span><span class="setting-title">Preset VM</span><div class="preset-switch"><button id="presetLight" aria-pressed="false">Light</button><button id="presetMedium" aria-pressed="true">Medium</button><button id="presetMaximum" aria-pressed="false">Maximum</button></div></div>
-        <div class="setting-item" style="cursor:default"><span class="setting-number">02</span><span data-icon="braces"></span><span class="setting-title">Bytecode</span><div class="preset-switch"><button id="bytecodeDefault" aria-pressed="true">Default</button><button id="bytecodeEmoji" aria-pressed="false">Emoji</button></div></div>
+        <div class="setting-item" style="cursor:default"><span class="setting-number">02</span><span data-icon="braces"></span><span class="setting-title">Bytecode</span><div class="preset-switch"><button id="bytecodeDefault" aria-pressed="true">Default</button><button id="bytecodeEmoji" aria-pressed="false">Emoji</button><button id="bytecodeHex" aria-pressed="false">Hex</button></div></div>
         <label class="setting-item"><span class="setting-number">03</span><span data-icon="minimize"></span><span class="setting-title">Minifikasi VM</span><button class="switch" id="swMinify" data-state="checked"><span></span></button></label>
         <label class="setting-item"><span class="setting-number">04</span><span data-icon="fingerprint"></span><span class="setting-title">Enkripsi string</span><button class="switch" id="swEncode" data-state="checked"><span></span></button></label>
       </div>
-      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass). Bytecode Default memakai encoding biasa; Emoji mengubah tampilan payload, bukan tingkat proteksi, dan memperbesar output. Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
+      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass). Bytecode Default memakai encoding biasa; Emoji dan Hex mengubah tampilan payload acak, bukan tingkat proteksi, dan memperbesar output. Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
     </section>
     <div class="workspace-bottom"><div><span data-icon="shield"></span><span>Tanpa unggahan. Tanpa penyimpanan.</span></div><span class="syntax-note">LUA 5.1 <span>·</span> LUAU</span></div>
   </main>
@@ -473,10 +474,12 @@ function setBytecodePreset(p) {
   state.bytecodePreset = p;
   el('bytecodeDefault').setAttribute('aria-pressed', p === 'default');
   el('bytecodeEmoji').setAttribute('aria-pressed', p === 'emoji');
+  el('bytecodeHex').setAttribute('aria-pressed', p === 'hex');
   renderOutput();
 }
 el('bytecodeDefault').addEventListener('click', () => setBytecodePreset('default'));
 el('bytecodeEmoji').addEventListener('click', () => setBytecodePreset('emoji'));
+el('bytecodeHex').addEventListener('click', () => setBytecodePreset('hex'));
 
 el('copyBtn').addEventListener('click', async () => {
   if (!state.result || isStale()) return;
