@@ -57,3 +57,27 @@ test('external Luau source compiles with all presets', { skip: !process.env.LUAU
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('edited emoji and hex alphabets decode correctly', { skip: !luau && 'set LUAU_BIN to the Luau CLI' }, async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'larp-alphabet-'));
+    try {
+        const path = join(dir, 'custom-bytecode.mjs');
+        const original = readFileSync(new URL('../luau/vm/custom-bytecode.js', import.meta.url), 'utf8');
+        const edited = original
+            .replace('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏', '🚀🐱🌟🌈🍀🎉🦊🐼🐙🍕🌍🔥💎🎵⚽🦁'.replace('⚽', '🛸'))
+            .replace("'0123456789ABCDEF'", "'FEDCBA9876543210'");
+        writeFileSync(path, edited);
+        const { encodeBytecodePayload, emitBytecodePayloadDecoder } = await import(`file://${path}`);
+        for (const preset of ['emoji', 'hex']) {
+            const payload = encodeBytecodePayload('Az09+/=', preset);
+            const decoder = emitBytecodePayloadDecoder(preset, { payload: 'p', char: 'string.char', byte: 'string.byte', concat: 'table.concat' });
+            const script = join(dir, `${preset}.luau`);
+            writeFileSync(script, `local p="${payload}"\n${decoder.join('\n')}\nprint(p)\n`);
+            const result = spawnSync(luau, [script], { encoding: 'utf8', timeout: 30000 });
+            assert.equal(result.status, 0, result.stderr);
+            assert.equal(result.stdout, 'Az09+/=\n');
+        }
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});

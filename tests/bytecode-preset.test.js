@@ -44,3 +44,13 @@ for (const preset of ['light', 'medium', 'maximum']) {
         });
     }
 }
+
+test('bytecode alphabet constants are explicit and valid', async () => {
+    const { EMOJI_ALPHABET, HEX_ALPHABET, DEFAULT_BASE64_ALPHABET, encodeBytecodePayload, validateDefaultBase64Alphabet } = await import('../luau/vm/custom-bytecode.js');
+    assert.equal(EMOJI_ALPHABET.join(''), '😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏');
+    assert.equal(HEX_ALPHABET, '0123456789ABCDEF');
+    assert.equal(new Set(DEFAULT_BASE64_ALPHABET).size, 64);
+    validateDefaultBase64Alphabet();
+    assert.equal(encodeBytecodePayload('A', 'emoji'), '😄😁');
+    assert.equal(encodeBytecodePayload('A', 'hex'), '41');
+});
