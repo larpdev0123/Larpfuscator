@@ -289,8 +289,11 @@ function loadOfficialValidator() {
       onRuntimeInitialized() { clearTimeout(timeout); resolve(window.Module); },
       onAbort(reason) { clearTimeout(timeout); reject(new Error(`Luau WASM gagal dimulai: ${reason || 'unknown error'}`)); },
     };
-    script.src = new URL('./luau-wasm.js', import.meta.url).href;
-    script.onerror = () => { clearTimeout(timeout); reject(new Error('Validator Luau WASM tidak ditemukan. Coba lagi setelah deployment GitHub Pages selesai.')); };
+    const validatorUrl = new URL('luau-wasm.js', document.baseURI);
+    // Bypass stale Pages/CDN cache so the validator is requested beside the deployed index.html.
+    validatorUrl.searchParams.set('v', '20261207');
+    script.src = validatorUrl.href;
+    script.onerror = () => { clearTimeout(timeout); reject(new Error(`Validator Luau WASM gagal dimuat dari ${validatorUrl.pathname}. Muat ulang halaman setelah deployment selesai.`)); };
     document.head.appendChild(script);
   });
   return officialValidatorPromise;
