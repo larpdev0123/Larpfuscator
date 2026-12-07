@@ -21,6 +21,14 @@ old = '_checkScript"]'
 if old not in text:
     raise SystemExit('Luau Web export list not found')
 cmake_file.write_text(text.replace(old, '_checkScript","_validateScript"]', 1))
+old = '-sSINGLE_FILE=1)'
+if old not in text:
+    raise SystemExit('Luau Web linker options not found')
+cmake_file.write_text(cmake_file.read_text().replace(
+    old,
+    '-sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=4194304)',
+    1,
+))
 PY
 
 emcmake cmake -S "$luau_source" -B "$build_dir" \

@@ -25,5 +25,5 @@ jobs:
           path: .build/luau
       - name: Build validator
         run: bash scripts/build-luau-wasm.sh .build/luau .build/luau-build
-      - name: Check generated browser module
-        run: test -s luau-wasm.js
+      - name: Smoke-test official compiler and syntax error reporting
+        run: node scripts/test-luau-wasm.cjs luau-wasm.js
