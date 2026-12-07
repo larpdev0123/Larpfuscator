@@ -65,6 +65,8 @@ export const DEFAULT_PROTECTION_OPTIONS = Object.freeze({
     stringAuthTag: false,        // Tag HMAC-SHA256 terpotong 4B per string, diverifikasi saat dekripsi
     // Tier 8 Protections
     selfModifyPayload: false,    // Self-modifying payload: dekripsi Layer 1 streaming on-demand per byte di readByte + mutasi slot terkonsumsi (plaintext tak pernah utuh di memori)
+    // Tier 9 Protections
+    protectedIntegrity: false,   // Anti-tamper terproteksi: keyed dual-lane MAC atas body frame + verifikasi tersebar (load, pasca-deserialisasi, heartbeat) + key binding dari MAC terhitung (implisit mengaktifkan antiTamper)
 });
 
 function cloneProto(proto) {
@@ -141,8 +143,10 @@ export function protect(input, userOptions = {}) {
     stats.activeVirtualOpCount = poly.activeVirtualOps.length;
     stats.decoyHandlerCount = poly.decoyHandlerCount;
 
-    // Metadata anti-tamper & checksum kunci untuk Tahap 5 (VM Emitter)
-    const antiTamper = options.antiTamper
+    // Metadata anti-tamper & checksum kunci untuk Tahap 5 (VM Emitter).
+    // Tier 9 (protectedIntegrity) secara implisit mengaktifkan antiTamper,
+    // karena MAC disimpan di dalam frame yang sama (magic + checksum + MAC).
+    const antiTamper = (options.antiTamper || options.protectedIntegrity)
         ? {
             enabled: true,
             integritySalt: rng.int(1000, 999999),
@@ -234,6 +238,22 @@ export function protect(input, userOptions = {}) {
         feistelK2: rng.int(29, 227),
     };
 
+    // Tier 9: Parameter keyed MAC anti-tamper terproteksi (polimorfik per
+    // build). Modulus prima 2^31-1 + pengali ganjil <= 65535 menjaga seluruh
+    // aritmetika tetap eksak di double JS maupun Luau (h*mul < 2^47).
+    // Dibangkitkan terakhir agar urutan konsumsi RNG di atas tidak berubah.
+    const integrityProt = {
+        enabled: Boolean(options.protectedIntegrity),
+        mul1: (rng.int(128, 32767) * 2 + 1) & 0xffff,
+        mul2: (rng.int(128, 32767) * 2 + 1) & 0xffff,
+        init1: rng.int(0, 2147483646),
+        init2: rng.int(0, 2147483646),
+        finalMul1: (rng.int(128, 32767) * 2 + 1) & 0xffff,
+        finalMul2: (rng.int(128, 32767) * 2 + 1) & 0xffff,
+        mix1: rng.int(0, 2147483646),
+        mix2: rng.int(0, 2147483646),
+    };
+
     return {
         seed,
         options,
@@ -255,6 +275,7 @@ export function protect(input, userOptions = {}) {
             canary,
             timing,
             aztEnvelope,
+            integrityProt,
         },
         stats,
     };

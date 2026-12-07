@@ -71,6 +71,42 @@ export function computeChecksum(bytes, salt) {
 }
 
 /**
+ * Tier 9: Keyed dual-lane integrity check untuk anti-tamper terproteksi.
+ * Berbeda dengan checksum di atas (unkeyed, ~20-bit, salt terlihat di output
+ * sehingga bisa dihitung ulang attacker), MAC ini:
+ *   - menggunakan bytecodeKey 16-byte sebagai input tambahan,
+ *   - dua lane ber-modulus prima 2^31-1,
+ *   - polimorfik per build (pengali/init/finalisasi acak dari seed), sehingga
+ *     parameter berbeda pada setiap build.
+ * Ini bukan MAC kriptografis: kunci dan verifier tertanam di output.
+ * Seluruh aritmetika eksak di double (h*mul < 2^47) dan identik dengan scan
+ * verifier di Luau VM (emitter.js). Indeks byte bersifat body-relative (0-based
+ * dari awal body frame), sama seperti scan runtime dari posisi baca.
+ *
+ * @param {number[]|Uint8Array} bytes - body frame (plaintext, setelah magic+checksum+MAC)
+ * @param {number[]} keyBytes - bytecodeKey 16-byte
+ * @param {{mul1:number,mul2:number,init1:number,init2:number,finalMul1:number,finalMul2:number,mix1:number,mix2:number}} params
+ * @returns {[number, number]} pasangan [mac1, mac2]
+ */
+export const INTEGRITY_MAC_MOD = 2147483647; // 2^31 - 1 (prima Mersenne)
+
+export function computeIntegrityMac(bytes, keyBytes, params) {
+    const MOD = INTEGRITY_MAC_MOD;
+    const kLen = keyBytes.length;
+    let h1 = params.init1 % MOD;
+    let h2 = params.init2 % MOD;
+    for (let i = 0; i < bytes.length; i++) {
+        const b = bytes[i] & 0xff;
+        h1 = (h1 * params.mul1 + b + keyBytes[i % kLen] * 257 + 17) % MOD;
+        h2 = (h2 * params.mul2 + b * 3 + keyBytes[(i + 5) % kLen] * 131 + (i % 251) + 29) % MOD;
+    }
+    return [
+        (h1 * params.finalMul1 + params.mix1) % MOD,
+        (h2 * params.finalMul2 + params.mix2) % MOD,
+    ];
+}
+
+/**
  * Tier 4: Checksum konten per-proto (build-time; definisi identik dengan verifier
  * di runtime readProto). Feed = 4-byte little-endian dari tiap nilai.
  * Urutan feed: pid, maxStackSize, jumlah konstanta, [string constants: panjang +
@@ -404,14 +440,27 @@ export function serializeBundle(bundle, options = {}) {
 
     writeProto(proto);
 
-    // 4. Gabungkan header (magic + checksum) + body
+    // 4. Gabungkan header (magic + checksum [+ Tier 9 MAC]) + body
     const bodyBytes = bodyWriter.bytes;
     const checksum = computeChecksum(bodyBytes, antiTamper.integritySalt);
+
+    // Tier 9: keyed MAC atas body. Disimpan di dalam frame terenkripsi
+    // (setelah checksum, sebelum body) sehingga attacker harus mendekripsi
+    // frame dulu untuk membacanya; kunci tetap tersedia di output.
+    const integrityProt = profile.integrityProt;
+    const macOn = Boolean(antiTamper.enabled && integrityProt && integrityProt.enabled);
+    const integrityMac = macOn
+        ? computeIntegrityMac(bodyBytes, antiTamper.bytecodeKey, integrityProt)
+        : null;
 
     const frameWriter = new ByteWriter();
     frameWriter.writeByte(magic[0]);
     frameWriter.writeByte(magic[1]);
     frameWriter.writeVarint(checksum);
+    if (macOn) {
+        frameWriter.writeVarint(integrityMac[0]);
+        frameWriter.writeVarint(integrityMac[1]);
+    }
     frameWriter.writeBytes(bodyBytes);
 
     // 5. Enkripsi seluruh stream dengan bytecodeKey (Layer 1)
@@ -486,6 +535,11 @@ export function serializeBundle(bundle, options = {}) {
         magic,
         constTags,
         checksum,
+        integrityMac,
+        // Panjang payload terenkripsi (== outLen runtime untuk semua preset
+        // bytecode): jangkar panjang Tier 9 untuk mendeteksi pemotongan/patch
+        // string payload sebelum dekripsi.
+        encryptedLength: encryptedBytes.length,
         rawByteLength: frameWriter.bytes.length,
         decoyProtoCount,
         upvaluesEncrypted,
