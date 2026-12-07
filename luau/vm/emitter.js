@@ -80,12 +80,15 @@ function fmtBiasExpr(rawExpr, bias, mba = false, rng = null) {
     return c2 >= 0 ? `(${rawExpr}+(${c1}-${c2}))` : `(${rawExpr}+(${c1}+${-c2}))`;
 }
 
-function emitBxorHelper(bxorVar, mba, rng) {
+function emitBxorHelper(bxorVar, mba, rng, bit32Expr = null, typeFn = 'type') {
+    const bit32Check = bit32Expr
+        ? `(${bit32Expr} and ${typeFn}(${bit32Expr}.bxor)=="function" and ${bit32Expr}.bxor)`
+        : `(bit32 and bit32.bxor)`;
     const variant = mba ? rng.int(0, 2) : 0;
     if (variant === 1) {
         // Varian 1: branchless arithmetic 1-bit loop
         return [
-            `  local ${bxorVar}=(bit32 and bit32.bxor) or function(_x,_y)`,
+            `  local ${bxorVar}=${bit32Check} or function(_x,_y)`,
             `    local _r,_p=0,1`,
             `    while _x>0 or _y>0 do`,
             `      local _ax,_ay=_x%2,_y%2`,
@@ -99,7 +102,7 @@ function emitBxorHelper(bxorVar, mba, rng) {
     if (variant === 2) {
         // Varian 2: 2-bit base-4 unrolled loop
         return [
-            `  local ${bxorVar}=(bit32 and bit32.bxor) or function(_x,_y)`,
+            `  local ${bxorVar}=${bit32Check} or function(_x,_y)`,
             `    local _r,_p=0,1`,
             `    while _x>0 or _y>0 do`,
             `      local _ax,_ay=_x%4,_y%4`,
@@ -114,7 +117,7 @@ function emitBxorHelper(bxorVar, mba, rng) {
     }
     // Varian 0: classic 1-bit loop
     return [
-        `  local ${bxorVar}=(bit32 and bit32.bxor) or function(_x,_y)`,
+        `  local ${bxorVar}=${bit32Check} or function(_x,_y)`,
         `    local _r,_p=0,1`,
         `    while _x>0 or _y>0 do`,
         `      local _rx,_ry=_x%2,_y%2`,
@@ -194,10 +197,10 @@ function emitStandardOp(baseOp, v, emitOpts) {
     const {
         K, pc, top, env, upvals, protos,
         vargs, vcount, pack, floor, tonumber, tostring,
-        typeFn, getmt, nextFn, closeUpvals, getOpenUpval, wrapProto, getConst,
+        typeFn, getmt, nextFn, rawgetFn, closeUpvals, getOpenUpval, wrapProto, getConst,
         a, b, c,
     } = v;
-    const { lazyStrings, mutateHandlers, registerCipher, rng } = emitOpts;
+    const { lazyStrings, mutateHandlers, registerCipher, executorCompat, rng } = emitOpts;
     const { rRef, rSlice } = makeRegHelpers(v, registerCipher);
 
     const kRef = (idxExpr) => lazyStrings ? `${getConst}(${K},${idxExpr})` : `${K}[${idxExpr}]`;
@@ -226,7 +229,9 @@ function emitStandardOp(baseOp, v, emitOpts) {
             ]);
 
         case OpCode.GETGLOBAL:
-            return `${rRef(a)}=${env}[${kRef(`${b}+1`)}]`;
+            return executorCompat
+                ? `${rRef(a)}=${v.gget}(${kRef(`${b}+1`)})`
+                : `${rRef(a)}=${env}[${kRef(`${b}+1`)}]`;
 
         case OpCode.SETGLOBAL:
             return `${env}[${kRef(`${b}+1`)}]=${rRef(a)}`;
@@ -388,6 +393,18 @@ function emitStandardOp(baseOp, v, emitOpts) {
             return `local _st=${rRef(`${a}+2`)} local _ix=${rRef(a)}+_st ${rRef(a)}=_ix if (_st>=0 and _ix<=${rRef(`${a}+1`)}) or (_st<0 and _ix>=${rRef(`${a}+1`)}) then ${rRef(`${a}+3`)}=_ix ${pc}=${b}+1 end`;
 
         case OpCode.FORGPREP:
+            if (executorCompat) {
+                return [
+                    `local _fv=${rRef(a)} local _ft=${typeFn}(_fv)`,
+                    `if _ft=="table" or _ft=="userdata" then`,
+                    `local _mt=${v.getrmt}(_fv)`,
+                    `local _it,_ic`,
+                    `if _mt then if ${rawgetFn} then _it=${rawgetFn}(_mt,"__iter") _ic=${rawgetFn}(_mt,"__call") else _it=_mt.__iter _ic=_mt.__call end end`,
+                    `if _it~=nil then local _g,_s,_k=_it(_fv) ${rRef(a)}=_g ${rRef(`${a}+1`)}=_s ${rRef(`${a}+2`)}=_k`,
+                    `elseif _ft=="table" and _ic==nil then ${rRef(`${a}+1`)}=_fv ${rRef(a)}=${nextFn} ${rRef(`${a}+2`)}=nil end`,
+                    `end ${pc}=${b}+1`,
+                ].join(' ');
+            }
             return [
                 `if ${typeFn}(${rRef(a)})=="table" then`,
                 `local _mt=${getmt}(${rRef(a)})`,
@@ -481,6 +498,70 @@ function emitDispatchTree(vops, reverseOpcodeMap, v, emitOpts, depth = 0) {
         emitDispatchTree(right, reverseOpcodeMap, v, emitOpts, depth + 1),
         `${indent}end`,
     ].join('\n');
+}
+
+/**
+ * Helper inisialisasi environment untuk mode `executorCompat`:
+ * - Resolusi aman `getfenv` via closure probe (tahan wrapper Lua pada pcall/getfenv),
+ *   fallback `getfenv(0)`, lalu `_ENV` / `_G`.
+ * - Rantai pembacaan global `_env` -> `getgenv()` -> `getrenv()` (strict `~= nil`
+ *   agar nilai `false` tetap dipertahankan; `SETGLOBAL` tetap menulis ke `_env`).
+ * - Fallback `unpack` & `bit32` dari `getgenv()` / `getrenv()`.
+ * - Helper `_getrmt` untuk metatable terkunci (via `getrawmetatable` bila tersedia).
+ */
+function emitExecutorEnvLines(v) {
+    const {
+        env, genv, renv, bit32Var, grmf, gget, getrmt,
+        typeFn, pcallFn, getmt, unpack,
+    } = v;
+    return [
+        `  local ${env},${genv},${renv},${bit32Var},${grmf}`,
+        `  do`,
+        `    if ${typeFn}(getfenv)=="function" then`,
+        `      local _ep=function() end`,
+        `      local _eo,_ev=${pcallFn}(getfenv,_ep)`,
+        `      if _eo and ${typeFn}(_ev)=="table" then`,
+        `        ${env}=_ev`,
+        `      else`,
+        `        local _eo0,_ev0=${pcallFn}(getfenv,0)`,
+        `        if _eo0 and ${typeFn}(_ev0)=="table" then ${env}=_ev0 end`,
+        `      end`,
+        `    end`,
+        `    if not ${env} then ${env}=_ENV or _G or {} end`,
+        `    local _ggf=(${typeFn}(getgenv)=="function" and getgenv) or ${env}.getgenv`,
+        `    if ${typeFn}(_ggf)=="function" then`,
+        `      local _go,_gv=${pcallFn}(_ggf)`,
+        `      if _go and ${typeFn}(_gv)=="table" and _gv~=${env} then ${genv}=_gv end`,
+        `    end`,
+        `    local _grf=(${typeFn}(getrenv)=="function" and getrenv) or (${genv} and ${genv}.getrenv) or ${env}.getrenv`,
+        `    if ${typeFn}(_grf)=="function" then`,
+        `      local _ro,_rv=${pcallFn}(_grf)`,
+        `      if _ro and ${typeFn}(_rv)=="table" and _rv~=${env} and _rv~=${genv} then ${renv}=_rv end`,
+        `    end`,
+        `    if not ${unpack} then`,
+        `      ${unpack}=(${genv} and ((${typeFn}(${genv}.table)=="table" and ${genv}.table.unpack) or ${genv}.unpack)) or (${renv} and ((${typeFn}(${renv}.table)=="table" and ${renv}.table.unpack) or ${renv}.unpack))`,
+        `    end`,
+        `    ${bit32Var}=(${typeFn}(bit32)=="table" and ${typeFn}(bit32.bxor)=="function" and bit32) or (${genv} and ${typeFn}(${genv}.bit32)=="table" and ${typeFn}(${genv}.bit32.bxor)=="function" and ${genv}.bit32) or (${renv} and ${typeFn}(${renv}.bit32)=="table" and ${typeFn}(${renv}.bit32.bxor)=="function" and ${renv}.bit32) or nil`,
+        `    ${grmf}=(${typeFn}(getrawmetatable)=="function" and getrawmetatable) or (${genv} and ${genv}.getrawmetatable) or ${env}.getrawmetatable`,
+        `    if ${typeFn}(${grmf})~="function" then ${grmf}=nil end`,
+        `  end`,
+        `  local function ${gget}(_k)`,
+        `    local _v=${env}[_k]`,
+        `    if _v~=nil then return _v end`,
+        `    if ${genv} then _v=${genv}[_k] if _v~=nil then return _v end end`,
+        `    if ${renv} then return ${renv}[_k] end`,
+        `    return nil`,
+        `  end`,
+        `  local function ${getrmt}(_o)`,
+        `    local _m=${getmt}(_o)`,
+        `    if ${typeFn}(_m)=="table" then return _m end`,
+        `    if _m~=nil and ${grmf} then`,
+        `      local _mo,_mv=${pcallFn}(${grmf},_o)`,
+        `      if _mo and ${typeFn}(_mv)=="table" then return _mv end`,
+        `    end`,
+        `    return nil`,
+        `  end`,
+    ];
 }
 
 function emitAntiHookGuard(antiHook, v) {
@@ -819,11 +900,22 @@ export function emitLuauVM(bundle, options = {}) {
     const macOn = Boolean(antiTamper.enabled && integrityProt && integrityProt.enabled);
     const bindKeys = bindIntegrityKey || macOn;
 
+    const executorCompat = Boolean(bundle.options.executorCompat);
+    if (executorCompat) {
+        v.genv = ng.get('_genv');
+        v.renv = ng.get('_renv');
+        v.bit32Var = ng.get('_b32');
+        v.grmf = ng.get('_grmf');
+        v.gget = ng.get('_gget');
+        v.getrmt = ng.get('_getrmt');
+    }
+
     const emitOpts = {
         lazyStrings,
         mutateHandlers,
         mbaExpressions,
         registerCipher,
+        executorCompat,
         rng,
     };
 
@@ -903,13 +995,21 @@ export function emitLuauVM(bundle, options = {}) {
     const hbDeclLines = hbParts ? [`  local ${v.hb}=0`] : [];
 
     const timingDeclLines = antiTiming
-        ? [
-            `  local ${v.clock}=os and os.clock`,
-            `  local ${v.tbase}=0`,
-            `  local ${v.tcyc}=0`,
-            `  local ${v.tcnt}=0`,
-            `  if ${v.clock} then local _t0=${v.clock}() local _tx=0 for _ti=1,${timing.calib} do _tx=_tx+1 end ${v.tbase}=${v.clock}()-_t0 end`,
-        ]
+        ? (executorCompat
+            ? [
+                `  local ${v.clock}=(${v.typeFn}(os)=="table" and ${v.typeFn}(os.clock)=="function" and os.clock) or (${v.renv} and ${v.typeFn}(${v.renv}.os)=="table" and ${v.typeFn}(${v.renv}.os.clock)=="function" and ${v.renv}.os.clock) or nil`,
+                `  local ${v.tbase}=0`,
+                `  local ${v.tcyc}=0`,
+                `  local ${v.tcnt}=0`,
+                `  if ${v.clock} then local _co,_t0=${v.pcallFn}(${v.clock}) if _co and ${v.typeFn}(_t0)=="number" then local _tx=0 for _ti=1,${timing.calib} do _tx=_tx+1 end local _co2,_t1=${v.pcallFn}(${v.clock}) if _co2 and ${v.typeFn}(_t1)=="number" and _t1>_t0 then ${v.tbase}=_t1-_t0 end else ${v.clock}=nil end end`,
+            ]
+            : [
+                `  local ${v.clock}=os and os.clock`,
+                `  local ${v.tbase}=0`,
+                `  local ${v.tcyc}=0`,
+                `  local ${v.tcnt}=0`,
+                `  if ${v.clock} then local _t0=${v.clock}() local _tx=0 for _ti=1,${timing.calib} do _tx=_tx+1 end ${v.tbase}=${v.clock}()-_t0 end`,
+            ])
         : [];
 
     // Tier 3: Layer 2 Payload Envelope Decryption (dijalankan sebelum Layer 1 stream cipher)
@@ -989,10 +1089,13 @@ export function emitLuauVM(bundle, options = {}) {
         0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
         0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
     ].join(',');
+    const s3BandExpr = executorCompat
+        ? `(${v.bit32Var} and ${v.typeFn}(${v.bit32Var}.band)=="function" and ${v.bit32Var}.band)`
+        : `(bit32 and bit32.band)`;
     const stringCipher3HelperLines = hashHelpersOn
         ? [
             `  local _s3mk={${constantCipher.masterKey.join(',')}}`,
-            `  local _s3band=(bit32 and bit32.band) or function(_x,_y) local _r,_p=0,1 while _x>0 and _y>0 do local _ax,_ay=_x%2,_y%2 if _ax==1 and _ay==1 then _r=_r+_p end _x=(_x-_ax)/2 _y=(_y-_ay)/2 _p=_p*2 end return _r end`,
+            `  local _s3band=${s3BandExpr} or function(_x,_y) local _r,_p=0,1 while _x>0 and _y>0 do local _ax,_ay=_x%2,_y%2 if _ax==1 and _ay==1 then _r=_r+_p end _x=(_x-_ax)/2 _y=(_y-_ay)/2 _p=_p*2 end return _r end`,
             `  local function _s3ror(_x,_n) local _p=2^_n return (${v.floor}(_x/_p)+(_x%_p)*(4294967296/_p))%4294967296 end`,
             `  local _s3K={${s3KList}}`,
             `  local function _s3sha(_dt)`,
@@ -1308,26 +1411,47 @@ export function emitLuauVM(bundle, options = {}) {
         ]
         : [];
 
+    const envInitLines = executorCompat
+        ? emitExecutorEnvLines(v)
+        : [`  local ${v.env}=(getfenv and getfenv()) or _ENV or _G`];
     const antiHookLines = emitAntiHookGuard(antiHook, v);
     const antiEnvLines = emitAntiEnvGuard(antiEnvTamper, v);
-    const bxorLines = emitBxorHelper(v.bxor, mbaExpressions, rng);
+    const bxorLines = emitBxorHelper(v.bxor, mbaExpressions, rng, executorCompat ? v.bit32Var : null, v.typeFn);
     const antiBeautifyTop = antiBeautify ? [`  local ${v.anchorTop}=function() end`] : [];
     const antiBeautifyBot = antiBeautify
-        ? [
-            `  local ${v.anchorBot}=function() end`,
-            `  do`,
-            `    local _bd=debug`,
-            `    if _bd then`,
-            `      if _bd.info then`,
-            `        local _l1,_l2=_bd.info(${v.anchorTop},"l"),_bd.info(${v.anchorBot},"l")`,
-            `        if _l1~=_l2 then ${v.errorFn}("VM",0) end`,
-            `      elseif _bd.getinfo then`,
-            `        local _i1,_i2=_bd.getinfo(${v.anchorTop},"S"),_bd.getinfo(${v.anchorBot},"S")`,
-            `        if _i1 and _i2 and _i1.linedefined~=_i2.linedefined then ${v.errorFn}("VM",0) end`,
-            `      end`,
-            `    end`,
-            `  end`,
-        ]
+        ? (executorCompat
+            ? [
+                `  local ${v.anchorBot}=function() end`,
+                `  do`,
+                `    local _bd=${v.dbgVar}`,
+                `    if ${v.typeFn}(_bd)=="table" then`,
+                `      if ${v.typeFn}(_bd.info)=="function" then`,
+                `        local _ok1,_l1=${v.pcallFn}(_bd.info,${v.anchorTop},"l")`,
+                `        local _ok2,_l2=${v.pcallFn}(_bd.info,${v.anchorBot},"l")`,
+                `        if _ok1 and _ok2 and _l1 and _l2 and _l1~=_l2 then ${v.errorFn}("VM",0) end`,
+                `      elseif ${v.typeFn}(_bd.getinfo)=="function" then`,
+                `        local _ok1,_i1=${v.pcallFn}(_bd.getinfo,${v.anchorTop},"S")`,
+                `        local _ok2,_i2=${v.pcallFn}(_bd.getinfo,${v.anchorBot},"S")`,
+                `        if _ok1 and _ok2 and ${v.typeFn}(_i1)=="table" and ${v.typeFn}(_i2)=="table" and _i1.linedefined and _i2.linedefined and _i1.linedefined~=_i2.linedefined then ${v.errorFn}("VM",0) end`,
+                `      end`,
+                `    end`,
+                `  end`,
+            ]
+            : [
+                `  local ${v.anchorBot}=function() end`,
+                `  do`,
+                `    local _bd=debug`,
+                `    if _bd then`,
+                `      if _bd.info then`,
+                `        local _l1,_l2=_bd.info(${v.anchorTop},"l"),_bd.info(${v.anchorBot},"l")`,
+                `        if _l1~=_l2 then ${v.errorFn}("VM",0) end`,
+                `      elseif _bd.getinfo then`,
+                `        local _i1,_i2=_bd.getinfo(${v.anchorTop},"S"),_bd.getinfo(${v.anchorBot},"S")`,
+                `        if _i1 and _i2 and _i1.linedefined~=_i2.linedefined then ${v.errorFn}("VM",0) end`,
+                `      end`,
+                `    end`,
+                `  end`,
+            ])
         : [];
 
     const wipePayloadLines = wipePayload
@@ -1477,7 +1601,7 @@ export function emitLuauVM(bundle, options = {}) {
         watermark ? watermark : null,
         outerHeadLine,
         ...builtinBindLines,
-        `  local ${v.env}=(getfenv and getfenv()) or _ENV or _G`,
+        ...envInitLines,
         ...antiBeautifyTop,
         ...antiHookLines,
         ...antiEnvLines,

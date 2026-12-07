@@ -131,9 +131,17 @@ function splitProtoStrings(proto, rng, options, stats) {
         }
     }
 
-    // Kosongkan string utuh yang sudah tidak lagi dirujuk agar benar-benar hilang dari pool
+    // Kosongkan string utuh yang sudah tidak lagi dirujuk oleh instruksi mana pun
+    // (termasuk potongan LOADK hasil split yang kebetulan cocok dengan konstanta lama,
+    // atau LOADK yang dilewati setelah LOADBOOL c~=0).
+    const stillReferenced = new Set(nonLoadkConstRefs);
+    for (const ins of newCode) {
+        if (ins.op === OpCode.LOADK) {
+            stillReferenced.add(ins.b);
+        }
+    }
     for (const idx of replacedConstIndices) {
-        if (!nonLoadkConstRefs.has(idx)) {
+        if (!stillReferenced.has(idx)) {
             proto.constants[idx] = { type: ConstantType.Nil, value: null };
         }
     }
