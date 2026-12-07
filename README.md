@@ -164,6 +164,21 @@ Individual protection flags can be overridden on top of any preset, e.g.
   `maximum`; force with `{ selfModifyPayload: true }`. With the flag off,
   output is byte-identical to the Tier 7 build.
 
+**Tier 9**
+- `protectedIntegrity` — adds a two-lane keyed integrity check over the
+  plaintext bytecode frame, checked during loading and again after
+  deserialization. Opcode/string key bytes are derived from the computed
+  check, and a lightweight heartbeat checks their consistency during execution.
+  It works with streaming self-modification and all bytecode encodings, and
+  implicitly enables `antiTamper`. Enabled by default for `maximum`; enable
+  or disable explicitly with `{ protectedIntegrity: true }` or `false`.
+  `result.stats.protectedIntegrity` reports the effective setting.
+- This is a tamper-resistance measure, **not cryptographic authentication**:
+  its key and verification code are present in the client output. A determined
+  attacker can alter or bypass the verifier, and key binding is only effective
+  when the relevant opcode or string encryption is in use. Do not use it to
+  establish trust in client-side code or protect secrets from the client.
+
 ## Notes
 
 - The runtime targets Luau (Roblox). The generated script also runs on Lua 5.1/LuaJIT

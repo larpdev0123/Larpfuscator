@@ -2,6 +2,8 @@
 export {
     serializeBundle,
     computeChecksum,
+    computeIntegrityMac,
+    INTEGRITY_MAC_MOD,
     encodeCustomBase64,
     decodeCustomBase64,
 } from './serializer.js';

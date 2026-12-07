@@ -148,6 +148,7 @@ export const PRESETS = Object.freeze({
         doubleStringEncryption: true,
         stringAuthTag: true,
         selfModifyPayload: true,
+        protectedIntegrity: true,
     }),
 });
 
@@ -217,6 +218,7 @@ export function obfuscateLuau(source, options = {}) {
             doubleStringEncryption: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.doubleLayer),
             stringAuthTag: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.authTag),
             selfModifyPayload: Boolean(bundle.options.selfModifyPayload),
+            protectedIntegrity: Boolean(bundle.profile.integrityProt && bundle.profile.integrityProt.enabled),
             aztEnvelopeEnabled: Boolean(emitted.serialized.aztEnvelope),
             payloadEncoding: emitted.serialized.payloadEncoding,
             bytecodeTransport: bytecodePreset === 'hex'

@@ -160,6 +160,10 @@ test('dekripsi streaming identik dengan upfront; slot terkonsumsi selalu ≠ pla
         if (b < 128) break;
         mul *= 128;
     }
+    // Tier 9 adds two varints between checksum and body.
+    for (let n = 0; n < (s.integrityMac ? 2 : 0); n++) {
+        while (plain[idx++] >= 128) {}
+    }
     const salt = result.bundle.profile.antiTamper.integritySalt;
     let chk = salt % 1048573;
     for (; idx < plain.length; idx++) chk = (chk * 33 + plain[idx] + 17) % 1048573;

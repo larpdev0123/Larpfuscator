@@ -693,6 +693,7 @@ export function emitLuauVM(bundle, options = {}) {
         protoBind,
         canary,
         timing,
+        integrityProt,
     } = profile;
 
     // Daftar simbol variabel internal VM
@@ -811,6 +812,13 @@ export function emitLuauVM(bundle, options = {}) {
     // Tier 8 option: self-modifying payload (streaming Layer 1 + mutasi slot terkonsumsi)
     const selfModifyPayload = Boolean(bundle.options.selfModifyPayload);
 
+    // Tier 9: anti-tamper terproteksi — keyed dual-lane MAC + verifikasi
+    // tersebar + key binding dari MAC terhitung. Secara implisit mengaktifkan
+    // key binding (runK2/runKeySeed), yang dapat mengganggu decoding setelah
+    // payload diubah meskipun pemeriksaan eksplisit dihapus.
+    const macOn = Boolean(antiTamper.enabled && integrityProt && integrityProt.enabled);
+    const bindKeys = bindIntegrityKey || macOn;
+
     const emitOpts = {
         lazyStrings,
         mutateHandlers,
@@ -832,10 +840,30 @@ export function emitLuauVM(bundle, options = {}) {
         ]
         : [];
 
+    // Tier 2 Silent Checksum Key-Binding (diperluas Tier 9):
+    // Masking k2 & keySeed dengan checksum bytecode — atau, bila
+    // protectedIntegrity aktif, dengan keyed MAC — sehingga meskipun check
+    // eksplisit dihapus, beberapa perubahan dapat merusak dekripsi. Kunci
+    // runtime selalu diturunkan dari nilai
+    // integritas yang DIHITUNG saat load, bukan yang tersimpan di frame.
+    const k2Expr = bindKeys ? v.runK2 : String(opcodeCipher ? opcodeCipher.k2 : 0);
+    const keySeedExpr = bindKeys ? v.runKeySeed : String(constantCipher.keySeed);
+    const k2Masked = macOn
+        ? ((opcodeCipher ? opcodeCipher.k2 : 0) ^ (serialized.integrityMac[0] & 0xff)) & 0xff
+        : ((opcodeCipher ? opcodeCipher.k2 : 0) ^ (serialized.checksum & 0xff)) & 0xff;
+    const seedMasked = macOn
+        ? (constantCipher.keySeed ^ ((serialized.integrityMac[1] >>> 8) & 0xff)) & 0xff
+        : (constantCipher.keySeed ^ ((serialized.checksum >>> 8) & 0xff)) & 0xff;
+
     // Tier 3: Mid-Execution Runtime Integrity Heartbeat
     // Tier 4: heartbeat diperluas dengan kanari register-file & pemeriksaan timing.
+    // Tier 9: poison merusak kedua kunci runtime (runK2 + runKeySeed) agar
+    // kegagalan terdeteksi diam-diam merusak dekripsi, bukan sekadar error
+    // yang mudah di-NOP.
     const hbStride = rng.int(17, 31);
-    const poisonStmt = bindIntegrityKey ? `${v.runK2}=${v.bxor}(${v.runK2},165) ` : '';
+    const poisonStmt = macOn
+        ? `${v.runK2}=${v.bxor}(${v.runK2},165) ${v.runKeySeed}=${v.bxor}(${v.runKeySeed},90) `
+        : bindIntegrityKey ? `${v.runK2}=${v.bxor}(${v.runK2},165) ` : '';
 
     const riHeartbeat = runtimeIntegrity
         ? `if ${v.dbgVar} and ${v.dbgVar}.gethook and ${v.dbgVar}.gethook()~=nil then ${poisonStmt}${v.errorFn}("VM",0) end if ${v.env}.pcall~=${v.pcallFn} or ${v.rawgetFn}(string,"char")~=${v.char} then ${poisonStmt}${v.errorFn}("VM",0) end`
@@ -860,7 +888,15 @@ export function emitLuauVM(bundle, options = {}) {
         ? `if ${v.clock} and ${v.tbase}>0 then ${v.tcyc}=${v.tcyc}+1 if ${v.tcyc}>=8 then ${v.tcyc}=0 local _t1=${v.clock}() local _ty=0 for _tj=1,${timing.mini} do _ty=_ty+1 end if ${v.clock}()-_t1>${v.tbase}*${timingThreshold} then ${v.tcnt}=${v.tcnt}+1 if ${v.tcnt}>=2 then ${poisonStmt}${v.errorFn}("VM",0) end else ${v.tcnt}=0 end end end`
         : '';
 
-    const hbParts = [riHeartbeat, canaryHeartbeat, timingHeartbeat].filter(Boolean).join(' ');
+    // Tier 9 Heartbeat: konsistensi kunci runtime terhadap MAC tersimpan
+    // (_mac1s/_mac2s). Menangkap poke debugger pada lokal runK2/runKeySeed
+    // maupun patch pada derivasi kunci — murah (2 bxor + 2 banding) dan
+    // berjalan sepanjang eksekusi, bukan hanya saat load.
+    const macHeartbeat = macOn
+        ? `if ${v.bxor}(${v.runK2},${k2Masked})~=_mac1s%256 or ${v.bxor}(${v.runKeySeed},${seedMasked})~=${v.floor}(_mac2s/256)%256 then ${poisonStmt}${v.errorFn}("VM",0) end`
+        : '';
+
+    const hbParts = [riHeartbeat, canaryHeartbeat, timingHeartbeat, macHeartbeat].filter(Boolean).join(' ');
     const heartbeatCode = hbParts
         ? `${v.hb}=${v.hb}+1 if ${v.hb}>=${hbStride} then ${v.hb}=0 ${hbParts} end`
         : '';
@@ -939,14 +975,6 @@ export function emitLuauVM(bundle, options = {}) {
         outerTailLine = `end)(...)`;
         builtinBindLines = builtinSpecs.map(([localName, expr]) => `  local ${localName}=${expr}`);
     }
-
-    // Tier 2 Silent Checksum Key-Binding:
-    // Masking k2 & keySeed dengan checksum bytecode sehingga meskipun check eksplisit
-    // dihapus oleh attacker, modifikasi 1 byte saja diam-diam merusak seluruh dekripsi!
-    const k2Expr = bindIntegrityKey ? v.runK2 : String(opcodeCipher ? opcodeCipher.k2 : 0);
-    const keySeedExpr = bindIntegrityKey ? v.runKeySeed : String(constantCipher.keySeed);
-    const k2Masked = ((opcodeCipher ? opcodeCipher.k2 : 0) ^ (serialized.checksum & 0xff)) & 0xff;
-    const seedMasked = (constantCipher.keySeed ^ ((serialized.checksum >>> 8) & 0xff)) & 0xff;
 
     // Tier 6: Dekriptor string 3-pass pure Luau (SHA-256/HMAC/RC4/stream 258B).
     // Harus identik dengan hashSuite.js: msg2=[idxLo,idxHi,xLo,xHi],
@@ -1208,7 +1236,50 @@ export function emitLuauVM(bundle, options = {}) {
             ? `for _ui=1,_un do local _ul=${v.readByte}() local _ux=${v.readVarint}() ${F('_ul', '_ux')} _ud[_ui]={_ul,_ux} end`
             : `for _ui=1,_un do _ud[_ui]={${v.readByte}(),${v.readVarint}()} end`;
 
-    const integrityLines = antiTamper.enabled
+    // Tier 9: scan gabungan checksum + keyed MAC dalam satu pass atas body
+    // (indeks body-relative _bi = _i - pos, identik dengan computeIntegrityMac
+    // di serializer.js). Verifikasi di sini adalah titik pertama dari tiga:
+    // (1) load scan ini, (2) cek pasca-deserialisasi, (3) heartbeat periodik.
+    // Kunci runtime dideklarasikan dulu lalu di-poison bila MAC salah —
+    // sehingga menghapus `if` ini saja dapat menyisakan kunci yang salah.
+    const macScanLines = !macOn ? [] : selfModifyPayload
+        ? [
+            `  local _cks=_ks`,
+            `  for _i=${v.pos},${v.outLen} do`,
+            `    local _i0=_i-1 local _bi=_i-${v.pos}`,
+            `    local _kv=${v.bxor}(${v.key}[(_i0%16)+1],_cks)`,
+            `    local _b=${v.bxor}(${v.bytes}[_i],_kv)`,
+            `    _chk=(_chk*33+_b+17)%1048573`,
+            `    _mac1=(_mac1*${integrityProt.mul1}+_b+${v.key}[(_bi%16)+1]*257+17)%2147483647`,
+            `    _mac2=(_mac2*${integrityProt.mul2}+_b*3+${v.key}[((_bi+5)%16)+1]*131+(_bi%251)+29)%2147483647`,
+            `    _cks=(_cks*29+${v.key}[((_i0+3)%16)+1]+7)%256`,
+            `  end`,
+        ]
+        : [
+            `  for _i=${v.pos},${v.outLen} do`,
+            `    local _bi=_i-${v.pos} local _b=${v.bytes}[_i]`,
+            `    _chk=(_chk*33+_b+17)%1048573`,
+            `    _mac1=(_mac1*${integrityProt.mul1}+_b+${v.key}[(_bi%16)+1]*257+17)%2147483647`,
+            `    _mac2=(_mac2*${integrityProt.mul2}+_b*3+${v.key}[((_bi+5)%16)+1]*131+(_bi%251)+29)%2147483647`,
+            `  end`,
+        ];
+
+    const integrityLines = macOn
+        ? [
+            `  if _m1~=${serialized.magic[0]} or _m2~=${serialized.magic[1]} then ${v.errorFn}("VM",0) end`,
+            `  local _chk=${antiTamper.integritySalt}%1048573`,
+            `  local _mac1=${integrityProt.init1}.0%2147483647 local _mac2=${integrityProt.init2}.0%2147483647`,
+            ...macScanLines,
+            `  _mac1=(_mac1*${integrityProt.finalMul1}+${integrityProt.mix1})%2147483647`,
+            `  _mac2=(_mac2*${integrityProt.finalMul2}+${integrityProt.mix2})%2147483647`,
+            `  local ${v.runK2},${v.runKeySeed}`,
+            `  if _chk~=_ec or _mac1~=_em1 or _mac2~=_em2 then ${v.runK2}=165 ${v.runKeySeed}=90 ${v.errorFn}("VM",0) end`,
+            `  ${v.runK2}=${v.bxor}(${k2Masked},_mac1%256)`,
+            `  ${v.runKeySeed}=${v.bxor}(${seedMasked},${v.floor}(_mac2/256)%256)`,
+            `  local _mac1s,_mac2s=_mac1,_mac2`,
+            `  if ${v.outLen}~=${serialized.encryptedLength} then ${poisonStmt}${v.errorFn}("VM",0) end`,
+        ]
+        : antiTamper.enabled
         ? [
             `  if _m1~=${serialized.magic[0]} or _m2~=${serialized.magic[1]} then ${v.errorFn}("VM",0) end`,
             `  local _chk=${antiTamper.integritySalt}%1048573`,
@@ -1490,6 +1561,7 @@ export function emitLuauVM(bundle, options = {}) {
         // Header + Anti-Tamper verification + Silent Integrity Key-Binding
         `  local _m1,_m2=${v.readByte}(),${v.readByte}()`,
         `  local _ec=${v.readVarint}()`,
+        ...(macOn ? [`  local _em1,_em2=${v.readVarint}(),${v.readVarint}()`] : []),
         ...integrityLines,
         ...stringCipher3HelperLines,
         ...lazyConstHelperLines,
@@ -1571,6 +1643,7 @@ export function emitLuauVM(bundle, options = {}) {
         `  end`,
         ...antiBeautifyBot,
         `  local ${v.rootProto}=${v.readProto}()`,
+        ...(macOn ? [`  if ${v.pos}~=${v.outLen}+1 or _mac1~=_em1 or _mac2~=_em2 then ${poisonStmt}${v.errorFn}("VM",0) end`] : []),
         ...wipePayloadLines,
         `  return ${v.wrapProto}(${v.rootProto},{})(...)`,
         outerTailLine,
