@@ -1,3 +1,14 @@
+-- Type syntax is erased by the compiler; runtime behavior should match Luau.
+type Pair<T> = { first: T, second: T? }
+export type Box<T> = { value: T }
+type Mapper<T...> = (T...) -> (...any)
+type Accessor = { read value: number, write value: number }
+local function identity<T>(value: T): T
+ return value
+end
+local pair: Pair<number> = { first = identity(7), second = (8 :: number) }
+print('typed', pair.first, pair.second)
+
 local vars = {}
 vars.foo = function(...) return ... end
 local x,y,z=vars.foo(1,nil,3)

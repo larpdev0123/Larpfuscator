@@ -11,6 +11,12 @@ import { obfuscateLuau } from '../luau/index.js';
 const source = readFileSync(new URL('./fixtures/luau-features.luau', import.meta.url), 'utf8');
 const luau = process.env.LUAU_BIN;
 
+test('Luau compiler accepts generic type aliases, annotations, generic functions and casts', () => {
+    const result = obfuscateLuau(source, { preset: 'light', seed: 123 });
+    assert.ok(result.code.length > 0);
+    assert.ok(result.stats.rawBytecodeBytes > 0);
+});
+
 for (const preset of ['light', 'medium', 'maximum']) {
     for (const bytecodePreset of ['default', 'emoji', 'hex']) {
         test(`Luau runtime matches source: ${preset}/${bytecodePreset}`, { skip: !luau && 'set LUAU_BIN to the Luau CLI' }, () => {
