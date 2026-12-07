@@ -43,11 +43,13 @@ source, edit the constants in that module:
 - `EMOJI_ALPHABET`: 16 unique, single Unicode code points encoded as four-byte
   UTF-8 (no variation selectors or multi-code-point emoji). The VM decoder is
   generated from this list, so emoji from different Unicode ranges work too.
-- `HEX_ALPHABET`: an uppercase alphanumeric pattern, e.g. `D15Q0000FFFF00080000`.
+- `HEX_ALPHABET`: an uppercase alphanumeric pattern controlling the 16-symbol
+  base-16 alphabet; the default is `D150000FFFF008000D`.
   Duplicate characters are removed in first-seen order, and missing symbols are
   filled from `0-9A-Z` until there are 16. At most 16 different characters are
   allowed. This configures the encoding alphabet, not the exact generated payload
-  or its prefix. A character such as `Q` makes it custom base-16, not standard hex.
+  or its prefix. A character outside `0-9A-F` (such as `Q`) makes it custom
+  base-16, not standard hex.
 - `DEFAULT_BASE64_ALPHABET`: 64 unique printable ASCII characters, excluding
   `=`, `"`, and `\`; this is shuffled per build. This applies to the normal
   Base64 payload; the separate AZT envelope used by `maximum` has its own codec.

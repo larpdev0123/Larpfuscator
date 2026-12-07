@@ -6,7 +6,7 @@
 // are deduplicated and missing symbols are filled automatically. The default alphabet
 // is shuffled per build and must contain 64 unique, Lua-string-safe ASCII chars.
 export const EMOJI_ALPHABET = Object.freeze(Array.from('😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏'));
-export const HEX_ALPHABET = 'FFFFFAAAAAFFF00008';
+export const HEX_ALPHABET = 'D150000FFFF008000D';
 export const DEFAULT_BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 
 function validateAlphabet(alphabet, name, length, valid) {
