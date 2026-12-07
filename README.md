@@ -8,21 +8,6 @@ polymorphic Luau VM script. Nothing of the original code survives in the output
 except an encrypted bytecode blob and a self-contained interpreter whose shape
 changes on every build.
 
-## Official Luau WebAssembly validation
-
-The GitHub Pages deployment builds a pinned upstream `luau-lang/luau` revision
-with Emscripten and publishes the compiler as the single-file `luau-wasm.js`
-module. Before obfuscation, the browser calls a tiny C bridge that compiles and
-loads bytecode into a fresh Luau state **without executing the source**. Source
-text stays in the browser. The generated WASM file is a deployment artifact and
-is intentionally not committed to the repository.
-
-This is an official-compiler syntax/bytecode validation step, not a replacement
-for Larpfuscator's parser, custom bytecode compiler, or VM. Code that passes
-validation can still be rejected or behave differently in the custom pipeline;
-Roblox APIs are not emulated. Full compatibility requires further work to use
-Luau bytecode/runtime in the obfuscation backend.
-
 ## Usage
 
 ```js
