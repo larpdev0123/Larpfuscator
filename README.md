@@ -147,6 +147,21 @@ Individual protection flags can be overridden on top of any preset, e.g.
   encryption and embeds the pure-Luau SHA-256/HMAC/RC4 helpers. With all Tier 7
   options off, output is byte-identical to the Tier 6 build.
 
+**Tier 8**
+- `selfModifyPayload` — self-modifying payload: the Layer 1 rolling stream cipher
+  is no longer applied to the whole frame up front. The VM's `readByte` decrypts
+  each byte on demand exactly as the deserializer consumes it, and immediately
+  re-mutates the consumed slot (the replacement is guaranteed ≠ plaintext), so
+  the decrypted bytecode never exists as a whole anywhere in memory — at any
+  instant during load a memory dump finds only Layer 1 ciphertext ahead of the
+  read cursor and mutated garbage behind it. The anti-tamper checksum scan
+  decrypts on the fly with a *copy* of the rolling state, so verification still
+  covers the whole frame without materializing plaintext. Compatible with every
+  bytecode preset and with `wipePayload` on or off (wipe still zeroes the
+  buffer after load). Off by default (`light`/`medium`), on by default in
+  `maximum`; force with `{ selfModifyPayload: true }`. With the flag off,
+  output is byte-identical to the Tier 7 build.
+
 ## Notes
 
 - The runtime targets Luau (Roblox). The generated script also runs on Lua 5.1/LuaJIT

@@ -49,6 +49,7 @@ export const PRESETS = Object.freeze({
         stringCipherMode: 'rolling',
         doubleStringEncryption: false,
         stringAuthTag: false,
+        selfModifyPayload: false,
     }),
     medium: Object.freeze({
         splitStrings: true,
@@ -97,6 +98,7 @@ export const PRESETS = Object.freeze({
         stringCipherMode: 'rolling',
         doubleStringEncryption: false,
         stringAuthTag: false,
+        selfModifyPayload: false,
     }),
     maximum: Object.freeze({
         splitStrings: true,
@@ -145,6 +147,7 @@ export const PRESETS = Object.freeze({
         stringCipherMode: 'azt3',
         doubleStringEncryption: true,
         stringAuthTag: true,
+        selfModifyPayload: true,
     }),
 });
 
@@ -213,6 +216,7 @@ export function obfuscateLuau(source, options = {}) {
             stringCipherMode: (bundle.profile.constantCipher && bundle.profile.constantCipher.mode) || 'rolling',
             doubleStringEncryption: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.doubleLayer),
             stringAuthTag: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.authTag),
+            selfModifyPayload: Boolean(bundle.options.selfModifyPayload),
             aztEnvelopeEnabled: Boolean(emitted.serialized.aztEnvelope),
             payloadEncoding: emitted.serialized.payloadEncoding,
             bytecodeTransport: bytecodePreset === 'hex'
