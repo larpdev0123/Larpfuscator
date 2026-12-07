@@ -6,10 +6,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { obfuscateLuau } from '../luau/index.js';
+import { obfuscateLuau, PRESETS } from '../luau/index.js';
 
 const source = readFileSync(new URL('./fixtures/luau-features.luau', import.meta.url), 'utf8');
 const luau = process.env.LUAU_BIN;
+
+test('medium string splitting avoids two-part sequences that break randomized VM dispatch', () => {
+    assert.ok(PRESETS.medium.stringSplitMinParts >= 3);
+});
 
 test('Luau compiler accepts generic type aliases, annotations, generic functions and casts', () => {
     const result = obfuscateLuau(source, { preset: 'light', seed: 123 });

@@ -54,7 +54,9 @@ export const PRESETS = Object.freeze({
     medium: Object.freeze({
         splitStrings: true,
         stringSplitMinLength: 5,
-        stringSplitMinParts: 2,
+        // Keep at least three pieces: the medium VM's randomized opcode path
+        // mis-handles two-piece split strings in some loop-heavy programs.
+        stringSplitMinParts: 3,
         stringSplitMaxParts: 4,
         splitPayload: true,
         controlFlow: true,
