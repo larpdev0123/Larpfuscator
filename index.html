@@ -264,7 +264,6 @@ h1{margin:12px 0 4px;font-size:36px;line-height:1.2;font-weight:600;}
   <div class="privacy-dialog">
     <h3><span data-icon="shield"></span> Privasi kode Anda</h3>
     <p>Kode diproses hanya di browser perangkat Anda, tanpa diunggah atau disimpan permanen. Kode sumber tidak dijalankan. Menutup atau memuat ulang halaman akan menghapus kode dan hasil.</p>
-    <p style="color:var(--muted-foreground);font-size:12px;">Kode diperiksa lebih dulu oleh compiler Luau resmi berbasis WebAssembly (validasi sintaks, tanpa menjalankan sumber), lalu diproses oleh pipeline VM kustom Larpfuscator. Validasi resmi tidak menjamin semua fitur/runtime Roblox kompatibel dengan VM kustom.</p>
     <div class="privacy-note"><span data-icon="lock"></span><span>Pengaburan bukan enkripsi dan tetap dapat dianalisis.</span></div>
     <button class="solid-btn" id="privacyOk">Mengerti <span data-icon="check"></span></button>
   </div>
@@ -279,37 +278,6 @@ const examples = {
   luau: `-- Larpfuscator · Luau\n-- Kode tetap berada di perangkat Anda.\n\ntype Player = { name: string, level: number }\n\nlocal function welcome(player: Player): string\n    local message = "Hello, " .. player.name\n    print(message)\n    return message\nend\n\nlocal player: Player = {\n    name = "DevLarp",\n    level = 10,\n}\n\nwelcome(player)`,
   lua: `-- Larpfuscator · Lua 5.1\n-- Kode tetap berada di perangkat Anda.\n\nlocal function welcome(name)\n    local message = "Hello, " .. name\n    print(message)\n    return message\nend\n\nlocal players = { "DevLarp", "World" }\n\nfor _, name in ipairs(players) do\n    welcome(name)\nend`,
 };
-
-/* ---------- Official Luau WASM syntax validation (no source execution) ---------- */
-let officialValidatorPromise;
-function loadOfficialValidator() {
-  if (officialValidatorPromise) return officialValidatorPromise;
-  officialValidatorPromise = new Promise((resolve, reject) => {
-    const script = document.createElement('script');
-    const timeout = setTimeout(() => reject(new Error('Luau WASM belum siap. Muat ulang halaman dan coba lagi.')), 30000);
-    const validatorUrl = new URL('luau-wasm.js', document.baseURI);
-    // Bypass stale Pages/CDN cache so the validator is requested beside the deployed index.html.
-    validatorUrl.searchParams.set('v', '20261207');
-    script.src = validatorUrl.href;
-    script.onload = () => {
-      if (typeof window.createLuauModule !== 'function') {
-        clearTimeout(timeout);
-        reject(new Error('Modul validator Luau tidak mengekspos factory WASM.'));
-        return;
-      }
-      window.createLuauModule({ onAbort: (reason) => { clearTimeout(timeout); reject(new Error(`Luau WASM gagal dimulai: ${reason || 'unknown error'}`)); } })
-        .then((module) => { clearTimeout(timeout); resolve(module); }, (error) => { clearTimeout(timeout); reject(error); });
-    };
-    script.onerror = () => { clearTimeout(timeout); reject(new Error(`Validator Luau WASM gagal dimuat dari ${validatorUrl.pathname}. Muat ulang halaman setelah deployment selesai.`)); };
-    document.head.appendChild(script);
-  });
-  return officialValidatorPromise;
-}
-async function validateWithOfficialLuau(source) {
-  const module = await loadOfficialValidator();
-  const error = module.ccall('validateScript', 'string', ['string'], [source]);
-  if (error) throw new Error(`Luau resmi: ${error}`);
-}
 
 /* ---------- Obfuscation engine: Larpfuscator VM (luau/index.js) ---------- */
 function obfuscate(source, options) {
@@ -427,9 +395,8 @@ function run() {
   const options = { preset: state.preset, bytecodePreset: state.bytecodePreset, minify: state.minify, encodeStrings: state.encodeStrings, executorCompat: state.executorCompat };
   const signature = currentSignature();
   state.busy = true; hideError(); renderOutput();
-  setTimeout(async () => {
+  setTimeout(() => {
     try {
-      await validateWithOfficialLuau(source);
       const r = obfuscate(source, options);
       state.result = { ...r, signature };
     } catch (e) {
