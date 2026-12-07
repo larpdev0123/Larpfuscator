@@ -1,0 +1,29 @@
+name: Luau WASM build
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-validator:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Larpfuscator
+        uses: actions/checkout@v4
+      - name: Set up Emscripten
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 4.0.10
+      - name: Checkout pinned Luau source
+        uses: actions/checkout@v4
+        with:
+          repository: luau-lang/luau
+          ref: 5d0e79e61d11ac01888802afabf2476d4e18a0f4
+          path: .build/luau
+      - name: Build validator
+        run: bash scripts/build-luau-wasm.sh .build/luau .build/luau-build
+      - name: Check generated browser module
+        run: test -s luau-wasm.js
