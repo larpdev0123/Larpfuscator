@@ -285,14 +285,19 @@ function loadOfficialValidator() {
   officialValidatorPromise = new Promise((resolve, reject) => {
     const script = document.createElement('script');
     const timeout = setTimeout(() => reject(new Error('Luau WASM belum siap. Muat ulang halaman dan coba lagi.')), 30000);
-    window.Module = {
-      onRuntimeInitialized() { clearTimeout(timeout); resolve(window.Module); },
-      onAbort(reason) { clearTimeout(timeout); reject(new Error(`Luau WASM gagal dimulai: ${reason || 'unknown error'}`)); },
-    };
     const validatorUrl = new URL('luau-wasm.js', document.baseURI);
     // Bypass stale Pages/CDN cache so the validator is requested beside the deployed index.html.
     validatorUrl.searchParams.set('v', '20261207');
     script.src = validatorUrl.href;
+    script.onload = () => {
+      if (typeof window.createLuauModule !== 'function') {
+        clearTimeout(timeout);
+        reject(new Error('Modul validator Luau tidak mengekspos factory WASM.'));
+        return;
+      }
+      window.createLuauModule({ onAbort: (reason) => { clearTimeout(timeout); reject(new Error(`Luau WASM gagal dimulai: ${reason || 'unknown error'}`)); } })
+        .then((module) => { clearTimeout(timeout); resolve(module); }, (error) => { clearTimeout(timeout); reject(error); });
+    };
     script.onerror = () => { clearTimeout(timeout); reject(new Error(`Validator Luau WASM gagal dimuat dari ${validatorUrl.pathname}. Muat ulang halaman setelah deployment selesai.`)); };
     document.head.appendChild(script);
   });

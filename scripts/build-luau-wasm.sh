@@ -26,7 +26,7 @@ if old not in text:
     raise SystemExit('Luau Web linker options not found')
 cmake_file.write_text(cmake_file.read_text().replace(
     old,
-    '-sSINGLE_FILE=1 -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=4194304)',
+    '-sSINGLE_FILE=1 -sMODULARIZE=1 -sEXPORT_NAME=createLuauModule -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=67108864 -sSTACK_SIZE=4194304)',
     1,
 ))
 PY
