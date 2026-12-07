@@ -251,7 +251,7 @@ h1{margin:12px 0 4px;font-size:36px;line-height:1.2;font-weight:600;}
         <label class="setting-item"><span class="setting-number">03</span><span data-icon="minimize"></span><span class="setting-title">Minifikasi VM</span><button class="switch" id="swMinify" data-state="checked"><span></span></button></label>
         <label class="setting-item"><span class="setting-number">04</span><span data-icon="fingerprint"></span><span class="setting-title">Enkripsi string</span><button class="switch" id="swEncode" data-state="checked"><span></span></button></label>
       </div>
-      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass). Bytecode Default memakai encoding biasa; Emoji mengubah tampilan payload, sedangkan Hex mengodekan byte terenkripsi langsung (atau byte biner AZT). Keduanya memperbesar output dan bukan tambahan proteksi. Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
+      <p class="preset-desc">Light = cepat &amp; ringan · Medium = seimbang (default) · Maximum = proteksi penuh (AZT envelope + cipher 3-pass + payload self-modifying). Bytecode Default memakai encoding biasa; Emoji mengubah tampilan payload, sedangkan Hex mengodekan byte terenkripsi langsung (atau byte biner AZT). Keduanya memperbesar output dan bukan tambahan proteksi. Komentar selalu hilang di output VM. Semua proses 100% di browser, tanpa unggahan.</p>
     </section>
     <div class="workspace-bottom"><div><span data-icon="shield"></span><span>Tanpa unggahan. Tanpa penyimpanan.</span></div><span class="syntax-note">LUA 5.1 <span>·</span> LUAU</span></div>
   </main>

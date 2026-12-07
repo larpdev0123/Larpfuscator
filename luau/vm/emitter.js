@@ -808,6 +808,9 @@ export function emitLuauVM(bundle, options = {}) {
     const stackCanaries = Boolean(canary && canary.enabled);
     const antiTiming = Boolean(timing && timing.enabled);
 
+    // Tier 8 option: self-modifying payload (streaming Layer 1 + mutasi slot terkonsumsi)
+    const selfModifyPayload = Boolean(bundle.options.selfModifyPayload);
+
     const emitOpts = {
         lazyStrings,
         mutateHandlers,
@@ -1209,7 +1212,21 @@ export function emitLuauVM(bundle, options = {}) {
         ? [
             `  if _m1~=${serialized.magic[0]} or _m2~=${serialized.magic[1]} then ${v.errorFn}("VM",0) end`,
             `  local _chk=${antiTamper.integritySalt}%1048573`,
-            `  for _i=${v.pos},${v.outLen} do _chk=(_chk*33+${v.bytes}[_i]+17)%1048573 end`,
+            // Tier 8: dengan selfModifyPayload, array bytes masih berisi ciphertext
+            // Layer 1 — scan checksum mendekripsi on-demand memakai salinan state
+            // bergulir (_cks), sehingga _ks/_pos milik readByte tidak rusak dan
+            // plaintext tidak pernah menumpuk di memori selama scan.
+            ...(selfModifyPayload
+                ? [
+                    `  local _cks=_ks`,
+                    `  for _i=${v.pos},${v.outLen} do`,
+                    `    local _i0=_i-1`,
+                    `    local _kv=${v.bxor}(${v.key}[(_i0%16)+1],_cks)`,
+                    `    _chk=(_chk*33+${v.bxor}(${v.bytes}[_i],_kv)+17)%1048573`,
+                    `    _cks=(_cks*29+${v.key}[((_i0+3)%16)+1]+7)%256`,
+                    `  end`,
+                ]
+                : [`  for _i=${v.pos},${v.outLen} do _chk=(_chk*33+${v.bytes}[_i]+17)%1048573 end`]),
             `  if _chk~=_ec then ${v.errorFn}("VM",0) end`,
             ...(bindIntegrityKey
                 ? [
@@ -1412,16 +1429,29 @@ export function emitLuauVM(bundle, options = {}) {
         // Tier 3 Layer 2 envelope decryption (sebelum Layer 1 outer stream decryption)
         ...layer2DecodeLines,
         // Outer stream decryption (Layer 1)
+        // Tier 8 (selfModifyPayload): stream cipher TIDAK diterapkan ke seluruh
+        // array sekaligus. readByte mendekripsi tiap byte on-demand tepat saat
+        // deserializer mengonsumsinya, lalu slot yang sudah terpakai langsung
+        // dimutasi (nilai baru dijamin ≠ plaintext). Akibatnya plaintext
+        // bytecode tidak pernah utuh diam di memori: pada saat pun dump memori
+        // hanya menemukan ciphertext Layer 1 di depan kursor baca + sampah
+        // mutasi di belakangnya.
         `  local _ks=${v.key}[1]`,
-        `  for _i=1,${v.outLen} do`,
-        `    local _i0=_i-1`,
-        `    local _kv=${v.bxor}(${v.key}[(_i0%16)+1],_ks)`,
-        `    ${v.bytes}[_i]=${v.bxor}(${v.bytes}[_i],_kv)`,
-        `    _ks=(_ks*29+${v.key}[((_i0+3)%16)+1]+7)%256`,
-        `  end`,
+        ...(selfModifyPayload ? [
+            `  local _mut=1+(${v.key}[3]%254)`,
+        ] : [
+            `  for _i=1,${v.outLen} do`,
+            `    local _i0=_i-1`,
+            `    local _kv=${v.bxor}(${v.key}[(_i0%16)+1],_ks)`,
+            `    ${v.bytes}[_i]=${v.bxor}(${v.bytes}[_i],_kv)`,
+            `    _ks=(_ks*29+${v.key}[((_i0+3)%16)+1]+7)%256`,
+            `  end`,
+        ]),
         // Binary reader helpers
         `  local ${v.pos}=1`,
-        `  local function ${v.readByte}() local _b=${v.bytes}[${v.pos}] ${v.pos}=${v.pos}+1 return _b end`,
+        selfModifyPayload
+            ? `  local function ${v.readByte}() local _i0=${v.pos}-1 local _kv=${v.bxor}(${v.key}[(_i0%16)+1],_ks) local _b=${v.bxor}(${v.bytes}[${v.pos}],_kv) _ks=(_ks*29+${v.key}[((_i0+3)%16)+1]+7)%256 _mut=1+((_mut*157+_i0+${v.key}[(_i0%16)+1])%255) ${v.bytes}[${v.pos}]=${v.bxor}(_b,_mut) ${v.pos}=${v.pos}+1 return _b end`
+            : `  local function ${v.readByte}() local _b=${v.bytes}[${v.pos}] ${v.pos}=${v.pos}+1 return _b end`,
         `  local function ${v.readVarint}()`,
         `    local _res,_mul=0,1`,
         `    while true do`,

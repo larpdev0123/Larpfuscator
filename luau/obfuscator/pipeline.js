@@ -63,6 +63,8 @@ export const DEFAULT_PROTECTION_OPTIONS = Object.freeze({
     stringCipherMode: 'rolling', // Mode cipher string: 'rolling' (lama) | 'azt3' (Tier 6) | 'rc4hmac' (RC4-drop64(HMAC-SHA256(masterKey,pid+idx)))
     doubleStringEncryption: false, // Lapisan dalam rolling-XOR di bawah cipher utama (azt3/rc4hmac)
     stringAuthTag: false,        // Tag HMAC-SHA256 terpotong 4B per string, diverifikasi saat dekripsi
+    // Tier 8 Protections
+    selfModifyPayload: false,    // Self-modifying payload: dekripsi Layer 1 streaming on-demand per byte di readByte + mutasi slot terkonsumsi (plaintext tak pernah utuh di memori)
 });
 
 function cloneProto(proto) {
