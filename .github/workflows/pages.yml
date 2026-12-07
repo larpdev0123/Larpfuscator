@@ -36,6 +36,7 @@ jobs:
       - name: Build official Luau WebAssembly validator
         run: |
           bash scripts/build-luau-wasm.sh .build/luau .build/luau-build
+          node scripts/test-luau-wasm.cjs luau-wasm.js
           rm -rf .build
       - name: Setup Pages
         uses: actions/configure-pages@v5
