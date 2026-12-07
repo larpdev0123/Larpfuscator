@@ -1,5 +1,5 @@
 // src/luau/obfuscator/index.js
-export { protect, DEFAULT_PROTECTION_OPTIONS } from './pipeline.js';
+export { protect, DEFAULT_PROTECTION_OPTIONS, EXECUTOR_UNSAFE_GUARDS } from './pipeline.js';
 export { SeededRng } from './prng.js';
 export { runStringSplitPass } from './stringsplit.js';
 export { runControlFlowPass } from './controlflow.js';

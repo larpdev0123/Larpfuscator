@@ -31,6 +31,7 @@ import { obfuscateLuau } from './luau/index.js';
 const { code, stats } = obfuscateLuau(source, {
     preset: 'medium', // 'light' | 'medium' | 'maximum'
     bytecodePreset: 'default', // 'default' | 'emoji' | 'hex'
+    executorCompat: false, // true for modified/hooked Luau script executor runtimes
     seed: 12345,      // optional, for reproducible builds
     minify: true,
     watermark: '-- (c) you',
@@ -193,6 +194,13 @@ Individual protection flags can be overridden on top of any preset, e.g.
   attacker can alter or bypass the verifier, and key binding is only effective
   when the relevant opcode or string encryption is in use. Do not use it to
   establish trust in client-side code or protect secrets from the client.
+
+**Executor compatibility (`executorCompat`)**
+- Off by default across all presets (when `false`, output is byte-identical to standard builds); enable with `{ executorCompat: true }` or via the **Mode Executor** toggle in `index.html`.
+- Works alongside any protection preset (`light`, `medium`, `maximum`) and any `bytecodePreset` (`default`, `emoji`, `hex`). `result.stats.executorCompat` reports the effective setting.
+- Automatically disables the five runtime guards exported in `EXECUTOR_UNSAFE_GUARDS` that frequently false-positive inside hooked/proxied script executor environments: `antiHook`, `antiEnvTamper`, `runtimeIntegrity`, `antiBeautify`, and `antiTiming`. Any individual guard can still be re-enabled explicitly via overrides (e.g. `{ preset: 'medium', executorCompat: true, antiBeautify: true }`); when re-enabled in executor mode, `antiBeautify` and `antiTiming` wrap `debug.info`/`debug.getinfo` and `os.clock` probes with `pcall`.
+- Keeps VM virtualization, opcode randomization, dynamic opcodes, control-flow flattening, hardened FSM, register/upvalue encryption, string ciphers (Tier 6/7 + auth tag), AZT envelope, `selfModifyPayload`, `wipePayload`, `stackCanaries`, `bindProtoChecksum`, `antiTamper`, and `protectedIntegrity` MAC checks fully active.
+- Emits safe environment initialization: resolves `getfenv` via a local closure probe under `pcall` (avoiding stack-level drift under Lua-wrapped `pcall`/`getfenv`), falls back to `getfenv(0)` / `_ENV` / `_G`, resolves global reads across `_env` → `getgenv()` → `getrenv()` (preserving `false` values while keeping global writes in `_env`), falls back for `unpack` and `bit32` (`bxor`/`band`) from `getgenv()`/`getrenv()`, and safely handles locked metatables (`__metatable`) and `userdata` `__iter` in generalized iteration (`FORGPREP`) using `getrawmetatable` via `pcall` when available.
 
 ## Notes
 

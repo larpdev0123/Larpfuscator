@@ -4,7 +4,7 @@
 import { tokenize, LuauLexer, TokenType, LuauLexerError } from './lexer/index.js';
 import { parse, LuauParser, NodeType, LuauParseError } from './parser/index.js';
 import { compile, LuauCompiler, disassemble, OpCode, LuauCompileError } from './compiler/index.js';
-import { protect, DEFAULT_PROTECTION_OPTIONS } from './obfuscator/index.js';
+import { protect, DEFAULT_PROTECTION_OPTIONS, EXECUTOR_UNSAFE_GUARDS } from './obfuscator/index.js';
 import { emitLuauVM, serializeBundle, wrapAzFrame, unwrapAzFrame } from './vm/index.js';
 import { minifyLuau } from './minifier/index.js';
 import { validateBytecodePreset } from './vm/custom-bytecode.js';
@@ -50,6 +50,7 @@ export const PRESETS = Object.freeze({
         doubleStringEncryption: false,
         stringAuthTag: false,
         selfModifyPayload: false,
+        executorCompat: false,
     }),
     medium: Object.freeze({
         splitStrings: true,
@@ -101,6 +102,7 @@ export const PRESETS = Object.freeze({
         doubleStringEncryption: false,
         stringAuthTag: false,
         selfModifyPayload: false,
+        executorCompat: false,
     }),
     maximum: Object.freeze({
         splitStrings: true,
@@ -151,6 +153,7 @@ export const PRESETS = Object.freeze({
         stringAuthTag: true,
         selfModifyPayload: true,
         protectedIntegrity: true,
+        executorCompat: false,
     }),
 });
 
@@ -164,6 +167,7 @@ export const PRESETS = Object.freeze({
  * @param {object} [options]
  * @param {'light'|'medium'|'maximum'} [options.preset='medium']
  * @param {'default'|'emoji'|'hex'} [options.bytecodePreset='default'] - Payload representation, independent of protection preset
+ * @param {boolean} [options.executorCompat=false] - Mode kompatibilitas script executor Luau (getfenv/getgenv/getrenv, getrawmetatable, nonaktifkan guard rawan false-positive)
  * @param {number} [options.seed]
  * @param {boolean} [options.minify=true]
  * @param {string} [options.watermark]
@@ -189,10 +193,17 @@ export function obfuscateLuau(source, options = {}) {
     validateBytecodePreset(bytecodePreset);
 
     const proto = compile(source, { chunkName });
+    const executorCompat = Boolean(
+        overrides.executorCompat !== undefined
+            ? overrides.executorCompat
+            : presetConfig.executorCompat
+    );
     const protectionOptions = {
         ...DEFAULT_PROTECTION_OPTIONS,
         ...presetConfig,
+        ...(executorCompat ? EXECUTOR_UNSAFE_GUARDS : null),
         ...overrides,
+        executorCompat,
     };
 
     const bundle = protect(proto, protectionOptions);
@@ -221,6 +232,7 @@ export function obfuscateLuau(source, options = {}) {
             stringAuthTag: Boolean(bundle.profile.constantCipher && bundle.profile.constantCipher.authTag),
             selfModifyPayload: Boolean(bundle.options.selfModifyPayload),
             protectedIntegrity: Boolean(bundle.profile.integrityProt && bundle.profile.integrityProt.enabled),
+            executorCompat: Boolean(bundle.options.executorCompat),
             aztEnvelopeEnabled: Boolean(emitted.serialized.aztEnvelope),
             payloadEncoding: emitted.serialized.payloadEncoding,
             bytecodeTransport: bytecodePreset === 'hex'
@@ -263,6 +275,7 @@ export {
     // Stage 4: Obfuscator Passes
     protect,
     DEFAULT_PROTECTION_OPTIONS,
+    EXECUTOR_UNSAFE_GUARDS,
     // Stage 5: Serializer & VM Emitter
     serializeBundle,
     emitLuauVM,

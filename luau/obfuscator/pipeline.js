@@ -67,6 +67,23 @@ export const DEFAULT_PROTECTION_OPTIONS = Object.freeze({
     selfModifyPayload: false,    // Self-modifying payload: dekripsi Layer 1 streaming on-demand per byte di readByte + mutasi slot terkonsumsi (plaintext tak pernah utuh di memori)
     // Tier 9 Protections
     protectedIntegrity: false,   // Anti-tamper terproteksi: keyed dual-lane MAC atas body frame + verifikasi tersebar (load, pasca-deserialisasi, heartbeat) + key binding dari MAC terhitung (implisit mengaktifkan antiTamper)
+    // Runtime Compatibility
+    executorCompat: false,       // Mode kompatibilitas executor Luau (getfenv/getgenv/getrenv, getrawmetatable, nonaktifkan guard yang false-positive pada runtime ber-hook/proxy)
+});
+
+/**
+ * Guard runtime yang sering memicu false-positive pada script executor Luau
+ * (karena builtin dibungkus closure Lua/C, library memakai proxy/metatable,
+ * loadstring memodifikasi info baris, atau jitter os.clock() di mobile/game).
+ * Dinonaktifkan otomatis saat `executorCompat: true`, namun tetap dapat
+ * di-override secara eksplisit per opsi oleh pemanggil.
+ */
+export const EXECUTOR_UNSAFE_GUARDS = Object.freeze({
+    antiHook: false,
+    antiEnvTamper: false,
+    runtimeIntegrity: false,
+    antiBeautify: false,
+    antiTiming: false,
 });
 
 function cloneProto(proto) {
@@ -98,7 +115,13 @@ function countInstructions(proto) {
  */
 export function protect(input, userOptions = {}) {
     const rawProto = typeof input === 'string' ? compile(input) : input;
-    const options = { ...DEFAULT_PROTECTION_OPTIONS, ...userOptions };
+    const executorCompat = Boolean(userOptions.executorCompat);
+    const options = {
+        ...DEFAULT_PROTECTION_OPTIONS,
+        ...(executorCompat ? EXECUTOR_UNSAFE_GUARDS : null),
+        ...userOptions,
+        executorCompat,
+    };
     const seed = options.seed !== null && options.seed !== undefined
         ? (options.seed >>> 0)
         : ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0);
